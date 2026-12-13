@@ -2,6 +2,14 @@
 
 Eleven playable Singapore daydreams by **solanaminter**.
 
+## Deploy on Vercel
+
+[Import solanaminter/shiok-hour](https://vercel.com/new/import?s=https%3A%2F%2Fgithub.com%2Fsolanaminter%2Fshiok-hour), select your team, keep the root directory at `./` and click **Deploy**. The root `vercel.json` selects **Other**, skips installation and compilation, and serves `public`. All eleven scenes share one deployment. Artwork, fonts, Three.js and music are bundled, so the environment variables can stay empty.
+
+Once deployed, append `/#ride` or `/#chope` to your Vercel domain to share those scenes. Pushes to `main` update the production site through the Vercel GitHub integration.
+
+## Run locally
+
 Run `python3 -m http.server 8040 --directory public` from the repository, then open http://localhost:8040. The static site serves its own illustrations, fonts and music. Each hash opens the corresponding cover. Pick a cover and press play, then use touch or a mouse. The camera button saves a clean PNG of the current frame.
 
 | Scene | Play | Inspiration |

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#142a24" />
+    <title>Shiok Hour • Singapore in ten daydreams</title>
+    <meta
+      name="description"
+      content="Take the long way through Singapore. Ten little games and moving postcards by solanaminter."
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="preload" as="font" type="font/ttf" href="display.ttf" crossorigin />
+  </head>
+  <body>
+    <main>
+      <canvas aria-label="Interactive Singapore scene" tabindex="0"></canvas>
+      <div id="poster"></div>
+      <div id="shade"></div>
+      <header>
+        <button class="wordmark" aria-label="Shiok Hour home">
+          <span class="bloom"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>Shiok
+          Hour
+        </button>
+        <button id="back" class="glass playing"><span data-icon="back"></span>Scenes</button>
+        <div class="tools">
+          <button id="sound" class="glass" aria-pressed="false" aria-label="Toggle music">
+            <span class="wave"><i></i><i></i><i></i><i></i><i></i></span
+            ><span id="audioText">Sound off</span>
+          </button>
+          <button
+            id="photo"
+            class="glass round playing"
+            aria-label="Save postcard"
+            title="Save postcard"
+            data-icon="camera"
+          ></button>
+          <button
+            id="expand"
+            class="glass round"
+            aria-label="Toggle full screen"
+            data-icon="expand"
+          ></button>
+        </div>
+      </header>
+      <article>
+        <div id="place"><span data-icon="pin"></span><span id="location"></span></div>
+        <h1></h1>
+        <p id="tag"></p>
+        <div class="actions">
+          <button id="play"><span data-icon="play"></span><span id="verb"></span></button>
+          <button
+            id="random"
+            class="glass round"
+            title="Surprise me"
+            aria-label="Random scene"
+            data-icon="shuffle"
+          ></button>
+        </div>
+      </article>
+      <nav aria-label="Choose a scene">
+        <button class="prev round glass" aria-label="Previous scene" data-icon="prev"></button>
+        <div id="strip"></div>
+        <button class="next round glass" aria-label="Next scene" data-icon="next"></button>
+      </nav>
+      <div class="playing footer">
+        <button id="reset" class="glass round" aria-label="Restart" data-icon="reset"></button>
+        <div id="hint" class="glass" role="status"></div>
+        <button class="next glass round" aria-label="Play next scene" data-icon="next"></button>
+      </div>
+      <div id="toast" hidden role="status"></div>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

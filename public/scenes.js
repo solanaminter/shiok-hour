@@ -1,4 +1,5 @@
-import { ride } from './ride.js'
+import { coast } from './coast/coast.js'
+import { patrol } from './patrol.js'
 import { fishing, sailing, monsoon } from './water.js'
 import { puzzle, kite, nightfall, train } from './estate.js'
 import { kopi, ice } from './hawker.js'
@@ -9,8 +10,21 @@ export const scenes = [
     place: 'Bay East Garden',
     tag: 'A bike, a sea breeze, nowhere to be.',
     verb: 'Start riding',
-    create: ride,
-    art: ['ride', 'rider', 'bay', 'flowers', 'tree'],
+    create: coast,
+    art: [
+      'ride',
+      'rider',
+      'bay',
+      'flowers',
+      'tree',
+      'heavens',
+      'palm',
+      'meadow',
+      'sand',
+      'cosmos',
+      'grass',
+      'pink',
+    ],
     focus: 60,
   },
   {
@@ -89,6 +103,16 @@ export const scenes = [
     verb: 'Fly a kite',
     create: kite,
     art: ['kite'],
+    music: 'dusk',
+  },
+  {
+    title: 'Chope|Patrol',
+    place: 'Lau Pa Sat',
+    tag: 'Three waves of mynahs. Five plates of supper.',
+    verb: 'Guard the table',
+    create: patrol,
+    art: ['chope', 'market', 'marketTall', 'coffeeCart', 'snowCart', 'sateCart', 'mynah'],
+    focus: 76,
     music: 'dusk',
   },
 ]

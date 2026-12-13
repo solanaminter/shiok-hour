@@ -39,6 +39,19 @@ const input = {
   keys: new Set(),
   pressed: false,
   held: false,
+  tone(start, end, duration) {
+    if (!enabled || !effects) return
+    const now = effects.currentTime
+    const note = effects.createOscillator()
+    const volume = effects.createGain()
+    note.frequency.setValueAtTime(start, now)
+    note.frequency.exponentialRampToValueAtTime(end, now + duration)
+    volume.gain.setValueAtTime(0.045, now)
+    volume.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+    note.connect(volume).connect(effects.destination)
+    note.start(now)
+    note.stop(now + duration)
+  },
   t: 0,
   hint(text) {
     if ($('#hint').textContent !== text) $('#hint').textContent = text
@@ -63,6 +76,7 @@ function toast(message) {
   timer = setTimeout(() => ($('#toast').hidden = true), 2000)
 }
 let enabled = false
+let effects
 function audio() {
   const file = (scenes[index].music || 'breeze') + '.mp3'
   if (enabled) {
@@ -79,6 +93,10 @@ function audio() {
 }
 $('#sound').onclick = () => {
   enabled = !enabled
+  if (enabled && window.AudioContext) {
+    effects ??= new AudioContext()
+    effects.resume()
+  }
   audio()
 }
 $('#expand').hidden = !document.fullscreenEnabled
@@ -93,11 +111,13 @@ function release() {
 }
 function show(number) {
   ticket++
+  frame?.close?.()
   frame = null
   release()
   $('main').classList.remove('active')
   index = (number + scenes.length) % scenes.length
   const scene = scenes[index]
+  $('main').dataset.scene = scene.art[0]
   document.title = scene.title.replace('|', ' ') + ' • Shiok Hour'
   $('#poster').style.backgroundImage = 'url(art/' + scene.art[0] + '.webp)'
   $('#poster').style.backgroundPosition = (scene.focus || 50) + '% center'
@@ -131,6 +151,7 @@ async function play() {
   previous = performance.now()
   $('main').classList.add('active')
   canvas.focus({ preventScroll: true })
+  frame?.close?.()
   frame = scene.create()
   draw(previous)
 }
@@ -182,7 +203,7 @@ $('#reset').onclick = play
 $('#photo').onclick = () => {
   const anchor = document.createElement('a')
   anchor.download = 'shiok-hour-' + scenes[index].art[0] + '.png'
-  anchor.href = canvas.toDataURL()
+  anchor.href = frame?.capture?.() ?? canvas.toDataURL()
   anchor.click()
   toast('Postcard captured')
 }

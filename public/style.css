@@ -342,6 +342,39 @@ main:not(.active) canvas {
 .active canvas {
   cursor: crosshair;
 }
+.active[data-scene='ride'] canvas {
+  cursor: grab;
+}
+.active[data-scene='ride'] canvas:active {
+  cursor: grabbing;
+}
+@media (max-width: 1350px) {
+  .active[data-scene='chope'] #audioText {
+    display: none;
+  }
+  .active[data-scene='chope'] #sound {
+    width: 42px;
+    padding: 0;
+  }
+}
+@media (max-width: 860px) and (orientation: landscape) {
+  .active[data-scene='chope'] header {
+    left: 1.5vw;
+    right: 1.5vw;
+  }
+  .active[data-scene='chope'] .tools {
+    gap: 4px;
+  }
+  .active[data-scene='chope'] #expand {
+    display: none;
+  }
+  .active[data-scene='chope'] #back {
+    font-size: 0;
+    width: 42px;
+    gap: 0;
+    padding: 0;
+  }
+}
 @media (max-aspect-ratio: 1/1) {
   main {
     --pad: 5vw;

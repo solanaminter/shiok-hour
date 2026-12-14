@@ -54,6 +54,7 @@ function promenade(scene, mats, crag) {
   }
   const steel = '#778182'
   const teak = '#b47749'
+  const shore = randomSequence(531)
   const posts = Math.ceil(length / 2.56)
   const path = Array.from({ length: posts }, (_, i) => at((i * length) / posts))
   // Local batches let the renderer cull street furniture around the bends.
@@ -112,6 +113,22 @@ function promenade(scene, mats, crag) {
           }
         } else last = null
         if (i === start + 42 || i === posts) continue
+        // Trace the actual waterline through steep banks, where uniform
+        // lateral samples can skip straight from grass to submerged rock.
+        let dry = 2,
+          wet = 24
+        for (let step = 0; step < 8; step++) {
+          const mid = (dry + wet) / 2
+          if (ground(frame, side * mid).y > 0.1) dry = mid
+          else wet = mid
+        }
+        const rim = ground(frame, side * dry)
+        const radius = 0.6 + shore() * 1.23
+        build.add('crag', '#947968', rim, [radius, radius * 0.61, radius * 1.3], yaw(i * 6.7))
+        if (exposed) {
+          const rise = ground(frame, side * (dry - 0.85))
+          build.add('crag', '#6b7058', rise, [radius * 1.2, radius * 1.5, radius], yaw(i * 2))
+        }
         for (const offset of [5.2, 7, 9, 12, 14, 16, 18]) {
           const p = ground(frame, (offset + random()) * side)
           if (Math.abs(p.y) > 0.57 || random() < 0.46) continue

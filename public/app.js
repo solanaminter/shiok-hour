@@ -1,5 +1,6 @@
 import { scenes } from './scenes.js'
 import { load } from './canvas.js'
+import { ride } from './ride.js'
 import { gallery } from './gallery.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -31,6 +32,7 @@ for (const el of document.querySelectorAll('[data-icon]')) {
     '"/></svg>'
 }
 
+let illustrated = false
 let index = 0,
   frame,
   ticket = 0,
@@ -62,7 +64,8 @@ const input = {
 function resize() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
-  const scale = Math.min(2, devicePixelRatio, 2160 / Math.max(w, h))
+  const pixelLimit = illustrated ? Math.sqrt(600000 / (w * h)) : 2
+  const scale = Math.min(pixelLimit, devicePixelRatio, 2160 / Math.max(w, h))
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
   context.setTransform(scale, 0, 0, scale, 0, 0)
@@ -123,7 +126,9 @@ function show(number) {
   document.title = scene.title.replace('|', ' ') + ' • Shiok Hour'
   $('#poster').style.backgroundImage = 'url(art/' + scene.art[0] + '.webp)'
   $('#poster').style.backgroundPosition = (scene.focus || 50) + '% center'
-  covers?.show(scene)
+  covers?.show?.(scene)
+  illustrated = Boolean(covers?.software && scene.art[0] === 'ride')
+  $('#orbit').hidden = !illustrated
   $('#location').textContent = scene.place
   $('h1').innerHTML = scene.title.replace('|', '<br>')
   $('#tag').textContent = scene.tag
@@ -153,10 +158,11 @@ async function play() {
   input.t = 0
   previous = performance.now()
   $('main').classList.add('active')
-  covers?.stop()
+  covers?.stop?.()
+  resize()
   canvas.focus({ preventScroll: true })
   frame?.close?.()
-  frame = scene.create()
+  frame = illustrated ? ride() : scene.create()
   draw(previous)
 }
 function draw(now) {
@@ -193,6 +199,10 @@ window.addEventListener('hashchange', route)
 route()
 requestAnimationFrame(loop)
 $('#play').onclick = play
+$('#orbit').onclick = () => {
+  illustrated = false
+  play()
+}
 $('#back').onclick = () => show(index)
 $('.wordmark').onclick = () => show(0)
 $('#random').onclick = () => show(index + 1 + Math.floor(Math.random() * (scenes.length - 1)))

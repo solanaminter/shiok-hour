@@ -7,9 +7,14 @@ uniform float time;
 vec3 skyColor(vec3 ray){
   float u=atan(ray.x,-ray.z)/6.2831853+.378+.00057*time;
   float v=clamp(.135+1.19*asin(clamp(ray.y,-1.,1.)),0.,1.);
-  // The panorama wraps twice. Explicit derivatives avoid the mip seam at atan's cut.
+  // Cross-fade a second strip over the panorama join. Vary the cloud
+  // altitude around the horizon so the formations do not mirror each other.
+  v+=.04*sin(6.2831853*u)*smoothstep(.12,.35,v);
   vec2 uv=vec2(u*2.,v);
   vec3 sky=textureGrad(clouds,uv,clamp(dFdx(uv),-.01,.01),clamp(dFdy(uv),-.01,.01)).rgb;
+  float join=abs(fract(uv.x+.5)-.5);
+  vec2 stripUV=vec2(.46+.16*ray.x+.12*ray.z,v*.9+.08);
+  sky=mix(texture2D(clouds,stripUV).rgb,sky,smoothstep(.02,.17,join));
   sky=mix(vec3(1.,.862,.72),sky,smoothstep(-.04,.11,ray.y));
   sky=mix(sky,vec3(.006,.21,.50),smoothstep(.61,.80,ray.y));
   float sun=max(0.,dot(ray,normalize(vec3(-.56,.34,-.88))));

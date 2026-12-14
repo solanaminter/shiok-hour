@@ -22,11 +22,14 @@ export function createWorld() {
   scene.traverse((object) => object.layers.enable(2))
   const water = atmosphere(scene, art, time)
   const glide = shoal(scene, art['coast/ray.bin'], time)
+  const canopyDepth = new T.DepthTexture(1536, 1536)
+  canopyDepth.minFilter = canopyDepth.magFilter = T.LinearFilter
+  canopyDepth.compareFunction = T.LessEqualCompare
   const shadow = {
     target: new T.WebGLRenderTarget(1024, 1024, { samples: 4 }),
     matrix: new T.Matrix4(),
     surroundings: new T.WebGLRenderTarget(1536, 1536, {
-      depthTexture: new T.DepthTexture(1536, 1536),
+      depthTexture: canopyDepth,
     }),
     surroundingsMatrix: new T.Matrix4(),
   }

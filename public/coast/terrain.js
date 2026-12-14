@@ -134,14 +134,16 @@ function landscape(scene, art, shadows, projection, rows, occlusion, time) {
       uniform float time;
       uniform vec4 cyclist;
       uniform mat4 sunCamera,canopyCamera;
-      uniform sampler2D canopy;
+      uniform highp sampler2DShadow canopy;
       uniform sampler2D silhouette;
       varying vec2 path;
       varying vec3 world;
       varying float light;
       ${haze}
       void main(){
-        vec3 leaves=texture2D(grass,world.xz*.25).rgb;
+        vec2 foothillUV=vec2(path.y*.2,(world.y+abs(path.x)*.31)*.24);
+        vec3 slopeGrass=texture2D(grass,foothillUV).rgb;
+        vec3 leaves=mix(texture2D(grass,world.xz*.25).rgb,slopeGrass,smoothstep(3.,8.,abs(path.x)));
         // Offset the second sand layer to break the repeated pebble pattern.
         vec3 dirt=texture2D(road,path*.158).rgb;
         dirt=mix(dirt,texture2D(road,path.yx*.073+vec2(.13,.61)).rgb,.33);
@@ -159,7 +161,7 @@ function landscape(scene, art, shadows, projection, rows, occlusion, time) {
         float foot=length(vec2(local.x,abs(local.y)-.56)*vec2(8.,4.));
         col*=.61+.39*smoothstep(.0,1.,foot);
         float ao=texture2D(occlusion,vec2(.5+path.x/48.,path.y/${length})).r;
-        col*=.62+.38*ao;
+        col*=.5+.5*ao;
         vec2 sunUV=(sunCamera*vec4(world,1.)).xy*.5+.5;
         if(length(rel)<8.){
           float penumbra=(.00031+.00052*length(rel));
@@ -176,11 +178,11 @@ function landscape(scene, art, shadows, projection, rows, occlusion, time) {
         float border=max(abs(shadeUV.x-.5),abs(shadeUV.y-.5));
         if(border<.49){
           float shade=0.;
-          for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
-            float depth=texture2D(canopy,shadeUV.xy+vec2(float(x),float(y))/1536.).r;
-            shade+=step(depth+.00035,shadeUV.z);
+          for(int x=-1;x<=1;x+=2)for(int y=-1;y<=1;y+=2){
+            vec2 coord=shadeUV.xy+vec2(float(x),float(y))*.58/1536.;
+            shade+=1.-texture(canopy,vec3(coord,shadeUV.z-.00035));
           }
-          shade*=(1.-smoothstep(.37,.49,border))/9.;
+          shade*=(1.-smoothstep(.37,.49,border))/4.;
           col*=mix(vec3(1.),vec3(.59,.68,.8),shade);
         }
         float cloud=sin(world.x*.22+world.z*.17-time*.58)+cos(world.z*.19+time*.23);
@@ -249,6 +251,7 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
         float fringe=.09+.105*abs(vUv.x-.5)+.046*sin(21.*vUv.x);
         if(sampleColor.a*smoothstep(.0,fringe,vUv.y)<.46)discard;
         vec3 col=sampleColor.rgb*lum*vec3(1.1,.98,.87);
+        col=mix(col,col.gbr*.85,.06+.055*cos(lum*5.));
         gl_FragColor=vec4(haze(col,dist),1.);
       }`,
     side: T.DoubleSide,
@@ -301,7 +304,10 @@ export function terrain(scene, art, time, projection) {
   function plant(kind, pos, height) {
     if (pos.y < 0.24) return
     const variation = Math.sin(pos.x * 43 + pos.z * 11)
-    if (kind === 'grass' && variation > -0.45) kind = 'ferns'
+    if (kind === 'grass' && variation > 0.28) kind = 'ferns'
+    if (kind === 'grass' && variation < -0.76) kind = 'flowers'
+    if (kind === 'cosmos' && variation < -0.67) kind = 'coral'
+    if (kind === 'pink' && variation < -0.77) kind = 'flowers'
     if (kind === 'pink' && variation > -0.15) kind = 'coral'
     const scale = art[kind].width / art[kind].height
     const flip = random() > 0.5 ? 1 : -1
@@ -315,7 +321,7 @@ export function terrain(scene, art, time, projection) {
       pos.z,
       size,
       (kind === 'grass' ? 1.78 : 1) * scale * flip * (1 + 0.19 * Math.sin(pos.x * 32)),
-      (kind === 'grass' ? 0.49 : 0.81) + random() * 0.29,
+      (kind === 'grass' ? 0.49 : 0.76) + random() * 0.36,
     ])
     if (kind === 'tree' || kind === 'palm')
       shadows.push([pos, size * (kind === 'tree' ? 0.49 : 0.23)])
@@ -348,6 +354,18 @@ export function terrain(scene, art, time, projection) {
         plant(shade > 0.14 ? 'tree' : 'palm', point(6.8 + random() * 7.4), 7.6 + random() * 4)
       if (random() < 0.031 && shade < 0.4)
         plant('tree', point(13 + random() * 5.3), 6.5 + random() * 4)
+    }
+  }
+  // Patchy pockets of mangrove foliage follow the drop down to the bay.
+  const bankRandom = randomSequence(291)
+  for (let s = 0; s < length; s += 0.48) {
+    for (const sign of [-1, 1]) {
+      const x = sign * (4.9 + bankRandom() * 7.2)
+      const root = surface(s, x)
+      const drop = at(s).center.y - root.y
+      if (drop < 0.65 || root.y < 0.26 || Math.sin(s * 0.68) + bankRandom() < 0.07) continue
+      const kind = bankRandom() < 0.48 ? 'ferns' : 'coral'
+      plant(kind, Object.assign(root, { station: s, offset: x }), 1 + 1.8 * bankRandom())
     }
   }
   for (let i = 0; i < 690; i++) {

@@ -3,7 +3,10 @@ import { at, ground, length, randomSequence, texture } from './course.js'
 
 const haze = `
   vec3 haze(vec3 col,float d){
-    return mix(pow(max(col,vec3(0.)),vec3(2.2)),vec3(.66,.79,.9),1.-exp(-.000014*d*d));
+    // Apply the same atmospheric perspective as the shoreline foliage
+    // before linearizing, so mist doesn't bleach the soil behind the roots.
+    vec3 mist=mix(col,vec3(.757,.855,.922),1.-exp(-.0000115*d*d));
+    return pow(max(mist,vec3(0.)),vec3(2.2));
   }`
 
 const steps = Math.ceil(length / 0.65)

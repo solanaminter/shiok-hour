@@ -106,7 +106,10 @@ function spaceFlock(birds, dt, w, h) {
       if (bird === other || Math.abs(bird.visualD - other.visualD) > 0.14) continue
       const q = route(other.visualD)
       const distance = Math.hypot((p.x - q.x) * w, (p.y - q.y) * h)
-      const u = clamp((0.115 - distance / size) / 0.07)
+      // Start banking before the follower's toes reach a scarfed bird's
+      // meter. Otherwise the two silhouettes briefly close off its slot.
+      const bend = bird.big !== other.big ? rightBend((bird.visualD + other.visualD) / 2) : 0
+      const u = clamp((0.115 + 0.069 * bend - distance / size) / 0.07)
       const side = Math.sign(bird.lane - other.lane || bird.seed - other.seed)
       pass += side * u * u * (3 - 2 * u)
     }
@@ -1089,9 +1092,9 @@ function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }
   let bottom = feet
   c.save()
   // Warm rim from the stall lights separates dark crests from the crowd.
-  if (d < 0.9) {
-    c.shadowColor = '#ffc078b0'
-    c.shadowBlur = height * c.getTransform().a * 0.02 * clamp((0.9 - d) / 0.12)
+  if (d < 0.9 || turning) {
+    c.shadowColor = turning ? '#ffdd96' : '#ffc078b0'
+    c.shadowBlur = height * c.getTransform().a * (turning ? 0.048 : 0.02 * clamp((0.9 - d) / 0.12))
   }
   if (entry) {
     // Hold the bar just above the highest wingtip through both strokes.
@@ -1121,7 +1124,10 @@ function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }
   if (turning) bottom += height * 0.036
   hud.occupied.push({ x, y: (bottom + top) / 2, w: height * span, h: bottom - top })
   if (!bird.boss && bird.hp === bird.max) return
-  const bend = rightBend(d)
+  // The slower scarfed birds are overtaken on the hairpin. Ease their
+  // meter over the free shoulder before the pass.
+  const bend = bird.big ? clamp(Math.min(d - 0.81, 1.14 - d) / 0.08) : 0
+  const width = height * (bird.boss ? 0.84 : 0.63) + 4
   // Register to the crest in each of the head-on tiles, including the
   // sideways motion of the head as the bird leans into the turn.
   const crestX = frontal ? 0 : bird.big ? 0.05 : 0.1
@@ -1131,7 +1137,8 @@ function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }
     y: top,
     bottom,
     bend,
-    w: height * (bird.boss ? 0.84 : 0.63) + 4,
+    shoulder: bird.lane,
+    w: mix(width, Math.max(14, width * 0.58), bend),
     h: barHeight,
     health: bird.hp / bird.max,
     damage: reduced ? 0 : recentDamage * clamp((bird.flash + 0.22 - t) / 0.2),
@@ -1161,7 +1168,7 @@ function takeoff(stage, e, hud) {
   c.globalAlpha = 1 - u ** 2
   fly(c, t + e.seed, e.big, cx, cy, side, direction, -0.44)
   c.restore()
-  if (hud) hud.occupied.push({ x: cx, y: cy, w: side, h: side, departing: true })
+  if (hud) hud.occupied.push({ x: cx, y: cy, w: side, h: side, floating: true })
 }
 
 function serve(stage, e, hud) {
@@ -1205,13 +1212,15 @@ function serve(stage, e, hud) {
       }
       c.globalAlpha = 1
       c.globalCompositeOperation = 'source-over'
-      feast(
-        c,
-        menu.indexOf(pad.item),
-        mix(startX, x, u),
-        mix(startY, y, u) - rise * Math.sin(u * Math.PI),
-        size * 0.041,
-      )
+      const cx = mix(startX, x, u)
+      const cy = mix(startY, y, u) - rise * Math.sin(u * Math.PI)
+      const side = size * 0.045
+      // Keep cash clear of the actual serving arc without moving a
+      // bird's meter for every cup that flies behind it.
+      if (hud) hud.occupied.push({ x: cx, y: cy, w: side, h: side, floating: true })
+      c.shadowColor = color
+      c.shadowBlur = side * 0.27 * c.getTransform().a
+      feast(c, menu.indexOf(pad.item), cx, cy, side)
     } else {
       const burst = (age - 0.16) / 0.3
       c.globalAlpha = clamp(1 - burst)
@@ -1254,13 +1263,16 @@ function serve(stage, e, hud) {
   c.restore()
 }
 
-// Cash can float in either direction. Keep the crest under the middle
-// of the meter until we've also tried the shorter track at the bend.
+// Price both horizontal and vertical displacement from the chosen anchor.
+// On the bend slide along the same row before looking for another tier.
 function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = false) {
+  const { bend = 0, shoulder = 0 } = marker
   const rows = marker.text ? 5 : crowded ? 6 : 2
-  const inset = marker.w / 2 + gap
-  const offset = marker.h / 2 + gap
-  const above = marker.text ? marker.y : marker.y - offset
+  const clearance = gap * (1 - 0.71 * bend)
+  const inset = marker.w / 2 + clearance
+  const offset = marker.h / 2 + clearance
+  const above = marker.text ? marker.y : marker.y - marker.h / 2 - gap * (1 - 0.33 * bend)
+  const anchor = marker.x - marker.w * bend * shoulder * 0.5
   const step = marker.h + gap
   let best
   let score = Infinity
@@ -1274,17 +1286,18 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
       const left = inset - pan / camera.zoom
       const right = (w - pan) / camera.zoom - inset
       const neighbors = occupied.filter(
-        (p) => (!p.departing || marker.text) && Math.abs(y - p.y) < offset + p.h / 2 - 0.01,
+        (p) => (!p.floating || marker.text) && Math.abs(y - p.y) < offset + p.h / 2 - 0.01,
       )
-      const center = clamp(marker.x, left, right)
+      const center = clamp(anchor, left, right)
       const candidates = [center]
       for (const p of neighbors) {
         const reach = inset + p.w / 2
         candidates.push(p.x - reach, p.x + reach)
       }
       for (const x of candidates) {
-        if (!marker.text && !crowded && Math.abs(x - center) > marker.w * 0.22) continue
-        const cost = Math.abs(x - center) + penalty
+        const dx = Math.abs(x - center)
+        if (!marker.text && !crowded && dx > marker.w * (0.22 + bend * 1.25)) continue
+        const cost = dx / (1 + bend * 1.6) + penalty
         if (x < left || x > right || cost >= score) continue
         if (neighbors.some((p) => Math.abs(x - p.x) < inset + p.w / 2 - 0.01)) continue
         best = { x, y }
@@ -1308,6 +1321,25 @@ function healthBar(c, marker, { x, y }) {
   c.save()
   c.shadowColor = '#0a0410'
   c.shadowBlur = 1.5 * c.getTransform().a
+  // Point the displaced end back at the crest. Keep the tip short enough
+  // to leave a sliver of light between it and the black feathers.
+  if (marker.bend || Math.abs(x - marker.x) > 1 || y > marker.bottom || marker.y - y > marker.h * 1.8) {
+    const reach = (marker.w - marker.h) / 2
+    const base = x + clamp(marker.x - x, -reach, reach)
+    const dx = clamp(marker.x - base, -marker.h, marker.h)
+    const sign = y > marker.bottom ? -1 : 1
+    const half = marker.h * 0.47
+    c.beginPath()
+    c.moveTo(base - half, y)
+    c.lineTo(base + dx, y + sign * (half + 3.3))
+    c.lineTo(base + half, y)
+    c.lineJoin = 'round'
+    c.strokeStyle = '#160d15'
+    c.lineWidth = 2
+    c.stroke()
+    c.fillStyle = '#ffcf6b'
+    c.fill()
+  }
   box(c, x, y, marker.w, marker.h, '#08091a', rim, 1)
   c.restore()
   if (marker.damage) {
@@ -1326,20 +1358,6 @@ function drawMarkers({ c, w, h, gap, ceiling }, { occupied, markers }, camera) {
   const floor = (h - camera.y) / camera.zoom
   for (const marker of markers) {
     let spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap)
-    if (!marker.text && marker.bend && (!spot || marker.y - spot.y > marker.h * 1.8)) {
-      // Try a short centered track first. If the bird behind is standing
-      // directly over this crest, attach the meter just under the feet.
-      const compact = { ...marker, w: Math.max(18, marker.w * 0.68) }
-      const beside = markerSpot(compact, occupied, camera, w, ceiling, floor, gap)
-      if (beside && marker.y - beside.y <= marker.h / 2 + gap + 0.01) {
-        spot = beside
-        marker.w = compact.w
-      } else {
-        const flipped = { ...marker, y: marker.bottom + marker.h + gap * 2 }
-        const below = markerSpot(flipped, occupied, camera, w, ceiling, floor, gap)
-        if (below && below.y > marker.bottom) spot = below
-      }
-    }
     if (!spot && !marker.text) {
       // Widen the search without discarding the other birds' silhouettes.
       spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap, true)
@@ -1350,7 +1368,12 @@ function drawMarkers({ c, w, h, gap, ceiling }, { occupied, markers }, camera) {
     if (marker.text) {
       c.save()
       c.globalAlpha = marker.alpha
-      box(c, x, y, marker.w, marker.h, marker.loss ? '#781e0f' : '#341c0ff5')
+      const lacquer = c.createLinearGradient(x, y - marker.h / 2, x, y + marker.h / 2)
+      lacquer.addColorStop(0, marker.loss ? '#bd4720' : '#7c401b')
+      lacquer.addColorStop(0.46, marker.loss ? '#781e0f' : '#391d13')
+      lacquer.addColorStop(1, '#1c1013')
+      box(c, x, y, marker.w, marker.h, lacquer, marker.loss ? '#ff9c68' : '#ffc865')
+      box(c, x, y - marker.h * 0.44, marker.w * 0.43, 1, '#fff6c1')
       label(c, marker.text, x, y, marker.font, marker.loss ? '#fff3ed' : '#ffe490')
       c.restore()
     } else healthBar(c, marker, spot)

@@ -8,6 +8,7 @@ const canvas = $('canvas')
 const context = canvas.getContext('2d')
 const strip = $('#strip')
 const covers = gallery($('#poster'))
+if (covers?.software) $('main').classList.add('software')
 const music = new Audio()
 music.loop = true
 music.volume = 0.55

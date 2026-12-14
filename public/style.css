@@ -168,6 +168,15 @@ svg,
 .glass:hover {
   background: #183326a6;
 }
+/* Keep controls legible without blurring the moving canvas on CPU renderers. */
+.software.active .glass,
+.software.active #toast {
+  backdrop-filter: none;
+  background: #10231eaa;
+}
+.software.active button.glass:hover {
+  background: #183326e6;
+}
 .round {
   width: 46px;
   flex-shrink: 0;

@@ -64,7 +64,7 @@ export const scenes = [
     tag: 'A whole island in your morning cup.',
     verb: 'Dive in',
     create: kopi,
-    art: ['kopi', 'crema', 'hawker', 'city', 'strait', 'kopiGalaxy'],
+    art: ['kopi', 'crema', 'hawker', 'city', 'strait', 'kopiGalaxy', 'kopiPortrait'],
   },
   {
     title: 'Piece by|Piece',

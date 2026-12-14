@@ -513,7 +513,12 @@ const diveShader = /* glsl */ `
     if (id==2) near = smoothstep(.05,.55,max(abs(p.x),p.y));
     if (id==3) near = smoothstep(.08,.46,p.y+focus.y);
     p += focus + near*(tilt+vec2(.013*sin(.85*clock),.007*cos(1.3*clock)));
-    if (id==2) p *= 1. + .08*near*(.3-travel);
+    if (id==2) {
+      p *= 1. + .08*near*(.3-travel);
+      // Ease the wide end of the aisle into frame before the film runs
+      // out. Keep the diners, distant opening and table on the optical axis.
+      p.x *= 1. - .10*smoothstep(.34,.91,abs(p.x));
+    }
 
     if (id==0 || id==1 || id==5) {
       float spin = id==0 ? 1.-smoothstep(.11,.211,d) : 1.-smoothstep(.17,.48,d);
@@ -546,16 +551,19 @@ const diveShader = /* glsl */ `
     if (id==2) offset.y *= 1286./${aisleHeight}.;
     // Keep the sea lanes linear until the lights disappear into cloud.
     vec2 limit = id==4 ? vec2(.45,.49) : vec2(.42);
-    if (id==2) limit.y = .484; // Keep the saucer in the linear part of the lens.
+    if (id==2) limit = vec2(.47,.484);
     vec2 margin = max(vec2(0.),abs(offset)-limit);
     vec2 tail = .497-limit;
     vec2 uv = .5 + sign(offset)*(min(abs(offset),limit) + tail*margin/(margin+tail));
     uv.y = 1. - uv.y;
     vec3 color = texture2D(photo,uv).rgb;
-    vec2 split = (uv-.5)*edge*(.0013+.008*rush);
-    if (id==4) split *= .16;
-    color.r = mix(color.r,texture2D(photo,uv+split).r,.68);
-    color.b = mix(color.b,texture2D(photo,uv-split).b,.68);
+    // Keep all three channels registered on the backlit stall lettering.
+    if (id!=2) {
+      vec2 split = (uv-.5)*edge*(.0013+.008*rush);
+      if (id==4 || id==1) split *= .16;
+      color.r = mix(color.r,texture2D(photo,uv+split).r,.68);
+      color.b = mix(color.b,texture2D(photo,uv-split).b,.68);
+    }
     if (id==3 && id==scene && scale>1.1) {
       color = towerGlass(color,p*1286.+vec2(1152.,643.));
     }
@@ -579,6 +587,17 @@ const diveShader = /* glsl */ `
       float steam = smoothstep(.31,.88,noise(v)*.68+.32*noise(2.7*v));
       float zone = id==0 ? 1.-smoothstep(.04,.28,length(p*vec2(1.,.62))) :
         smoothstep(.16,.48,abs(p.x)) * (1.-smoothstep(.04,.34,abs(p.y)));
+      if (id==2) {
+        // Steam from the foreground cup catches the sun between the palms.
+        float cup = length((p-vec2(0.,.47))*vec2(1.55,1.));
+        zone += 1.-smoothstep(.05,.23,cup);
+        float shaft = (p.x+.02)/max(.05,p.y+.17);
+        float rays = noise(vec2(shaft*8.,.17*clock));
+        float light = smoothstep(-.14,.04,p.y)*(1.-smoothstep(.09,.49,p.y));
+        light *= 1.-smoothstep(.22,1.55,abs(shaft+.33));
+        light *= 1.-smoothstep(.18,.47,age);
+        color += (1.-color)*vec3(1.,.64,.29)*light*(.04+.31*rays*rays);
+      }
       color += (1.-color)*steam*zone*vec3(.21,.19,.15);
     }
     if (id==4) {
@@ -606,6 +625,39 @@ const diveShader = /* glsl */ `
     return vec4(color,gap);
   }
 
+  // Refract the aisle through the whirlpool. Measure the opening on the
+  // incoming plate so portrait framing can't reveal its stretched edges.
+  float cremaPortal(inout vec2 incoming, inout vec3 coffee) {
+    vec2 plate = incoming*pullback;
+    float settle = smoothstep(.53,.97,phase);
+    // Let the signs curl with the foam while the cup stays upright.
+    float radius = length(vec2(plate.x,min(plate.y,0.)));
+    float twist = smoothstep(.31,1.05,radius)*(1.-settle);
+    plate = turn(-.45*twist)*plate;
+    plate.y *= 1.+.36*twist*smoothstep(.22,.85,abs(plate.x));
+    incoming = plate/pullback;
+
+    // Bright ribbons of crema travel across the roof and under the saucer.
+    vec2 oval = (plate-vec2(0.,.04))/vec2(.89,.54*sqrt(pullback));
+    oval.y *= 1.+.18*smoothstep(.05,.6,-oval.y);
+    float rim = length(oval);
+    vec2 flow = turn(4.6*rim-.55*clock)*oval;
+    float foam = .24*coffee.r + .17*coffee.g + .13*(noise(flow*3.)-.5);
+    float edge = rim + foam - .11 + .11*flow.y;
+    float coverage = 1.-smoothstep(.28+.29*settle,1.13+.28*settle,edge);
+    // The small bubbles near the lip catch the light just as the larger
+    // highlights dive past the lens. Both come from the same coffee plate.
+    vec2 froth = turn(2.3*rim-.65*phase-.14*clock)*oval*.34;
+    vec3 beads = texture2D(front,.5+froth/vec2(film,-1.)).rgb;
+    float gleam = smoothstep(.59,.96,beads.g)*coverage*(1.-coverage);
+    gleam *= smoothstep(.29,.52,phase)*(1.-settle);
+    coffee += (1.-coffee)*beads*gleam*2.;
+    coverage *= 1.-.88*gleam;
+    coverage = mix(coverage,1.,smoothstep(.76,.98,phase));
+    float sides = 1.-smoothstep(.73+.15*settle,.94+.07*settle,abs(plate.x));
+    return smoothstep(.24,.54,phase)*coverage*sides;
+  }
+
   void main() {
     vec2 q = screen * vec2(aspect,1.);
     float edge = dot(screen,screen)*2.;
@@ -625,6 +677,8 @@ const diveShader = /* glsl */ `
         if (scene==2) farScale = min(max(2.84*approach,scale/${lens}),farScale);
         incoming = (p-axis)*farScale;
       }
+      float portal = 0.;
+      if (scene==1) portal = cremaPortal(incoming,a);
       vec3 b = expose(back,nextScene,incoming,phase-1.,edge).rgb;
       // Let the next view first appear as a reflection. Carry the rippled
       // transition out past the edges before exchanging the two textures.
@@ -642,9 +696,9 @@ const diveShader = /* glsl */ `
         float lamps = smoothstep(.51,.89,a.g);
         matte *= 1.-.55*lamps*smoothstep(.14,.30,rim)*(1.-smoothstep(.48,.71,phase));
       }
-      // A rolling, elliptical edge follows the crema all the way round.
-      float border = scene==1 ? rim+.04*ripple : max(abs(r.x),abs(r.y));
+      float border = max(abs(r.x),abs(r.y));
       matte *= mix(1.-smoothstep(.32,.49,border),1.,smoothstep(.8,1.,phase));
+      if (scene==1) matte = portal;
       if (scene==2) {
         float light = phase - .095*rim + .025*ripple;
         reveal = smoothstep(.33,.55,light);
@@ -777,7 +831,28 @@ function opticalPrint({ c, w, h, t }, state, photos, buffer, surround) {
     if (opening && id === index) ctx.translate(-opening.x * h * zoom, -opening.y * h * zoom)
     if (id === 1 || id === 5) ctx.rotate(age * 0.42)
     const height = h * zoom * (id === 2 ? aisleHeight / 1286 : 1)
-    ctx.drawImage(photos[id], -width / 2, -height / 2, width, height)
+    if (index === 1 && id === 2 && phase < 0.93) {
+      // Approximate the lens with overlapping columns on Canvas 2D. The
+      // outer signs bend into the foam, leaving the central cup level.
+      const fade = 1 - T.MathUtils.smoothstep(phase, 0.53, 0.93)
+      const plate = photos[id]
+      const columns = 384
+      const stripWidth = width / columns + 1 / scale
+      ctx.imageSmoothingQuality = 'medium'
+      for (let i = 0; i < columns; i++) {
+        const x = (i + 0.5) / columns - 0.5
+        const curl = T.MathUtils.smoothstep(Math.abs(x), 0.14, 0.5) * fade
+        const span = height * (1 - 0.22 * curl)
+        const y = x * curl * height * 0.23
+        ctx.drawImage(
+          plate,
+          plate.width * i / columns, 0, plate.width * stripWidth / width, plate.height,
+          width * (i / columns - 0.5), y - span / 2, stripWidth, span,
+        )
+      }
+    } else {
+      ctx.drawImage(photos[id], -width / 2, -height / 2, width, height)
+    }
     if (id === 4) {
       const pad = height * 896 / 643
       ctx.drawImage(surround, 0, 1792, 1152, 896, -width / 2, -height * 0.36 - pad, width, pad)
@@ -836,9 +911,16 @@ function opticalPrint({ c, w, h, t }, state, photos, buffer, surround) {
   print(layer, next, 1 / magnification, phase - 1)
   const radius = (h * zoom) / magnification
   align(layer)
-  layer.scale(width / (h * zoom), 1)
+  if (index === 1) {
+    // Fit the feather to the portrait pullback, including the lower table.
+    const pullback = framing(next, w / h, 0)
+    layer.translate(0, 0.04 * radius / pullback)
+    layer.scale(1.84 / pullback, 1.16 / Math.sqrt(pullback))
+  } else {
+    layer.scale(width / (h * zoom), 1)
+  }
   // Fade the mask out as the new image fills the viewport.
-  layer.globalAlpha = 1 - T.MathUtils.smoothstep(phase, 0.88, 1)
+  layer.globalAlpha = 1 - T.MathUtils.smoothstep(phase, index === 1 ? 0.965 : 0.88, 1)
   layer.globalCompositeOperation = 'destination-out'
   const inverse = layer.createRadialGradient(0, 0, 0, 0, 0, radius * 0.48)
   inverse.addColorStop(0.12 + 0.49 * phase, 'transparent')

@@ -1357,10 +1357,16 @@ export function sailing() {
     const clearance = (v) => Math.max(0.05, widthAt(v) / (2 * w) + 0.012)
     markers[3][0] = Math.max(0.13, clearance(markers[3][1]) + 0.012)
     markers[4][0] = Math.min(0.82, 1 - clearance(markers[4][1]) - 0.012)
+    const lightHeight = Math.max(43, size * 0.105)
+    const target = markers[course]
+    // Holding anywhere on the lamp or its cage sails to the waterline.
+    const onBeacon = target && Math.abs(x - target[0] * w) < lightHeight * 0.36 &&
+      y >= target[1] * h - lightHeight * 1.56 && y <= target[1] * h
     const inset = clearance(boatY)
     const dx = held ? clamp(x / w, inset, 1 - inset) - boatX : 0
     const coast = 0.65 + Math.max(0, 0.45 - boatX) * 0.28
-    const dy = held ? clamp(y / h, coast, 0.88) - boatY : 0
+    const aimY = onBeacon ? target[1] : y / h
+    const dy = held ? clamp(aimY, coast, 0.88) - boatY : 0
     const moving = Math.abs(dx) + Math.abs(dy) > 0.006
     if (Math.abs(dx) > 0.015 && Math.sign(dx) !== heading) {
       heading = Math.sign(dx)
@@ -1417,7 +1423,6 @@ export function sailing() {
     const follow = portrait * ease((age - 1.38) / 1.12) * (1 - ease((age - 3.44) / 1.85))
     const whale = breach(view, layer, age, level, { portrait, shift: size * follow * 0.176 })
     let lightX, lightY
-    const lightHeight = Math.max(43, size * 0.105)
     const paintLight = (ctx) => beacon(ctx, lightHeight, t)
     if (!final) {
       lightX = markers[course][0] * w

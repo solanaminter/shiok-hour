@@ -125,7 +125,10 @@ function footfall({ w, h, tall, size, ceiling, gap }, bird) {
   // brickwork, including the inside lane beside the portrait flower bed.
   const bend = Math.sin(angle)
   const track = mix(0.009, 0.013, bend) * bird.lane
-  const lane = size * mix(track, 0.019 * Math.sign(bird.pass), Math.abs(bird.pass))
+  // The passing birds face the viewer at the hairpin. Give their heads
+  // separate lanes even in the instant when both have the same progress.
+  const passingLane = 0.019 + 0.012 * rightBend(d)
+  const lane = size * mix(track, passingLane * Math.sign(bird.pass), Math.abs(bird.pass))
   const entry = clamp((0.95 - d) / 0.19)
   const middle = clamp(Math.min(d - 0.95, 1.85 - d) / 0.19)
   const rear = tall ? -0.008 : 0.011
@@ -240,6 +243,7 @@ export function patrol() {
     for (const bird of birds) {
       if (bird.hp <= 0) continue
       if (bird !== target && (item !== menu[2] || !near(target, bird, 0.154))) continue
+      if (t >= bird.flash) bird.previousHp = bird.hp
       bird.hp -= power
       bird.flash = t + 0.11
       if (item === menu[1]) bird.frost = t + 1.6
@@ -248,7 +252,7 @@ export function patrol() {
         effects.push({ ...bird, t, bonus: bird.big ? 2 : 1 })
       }
     }
-    effects.push({ ...target, pad, t })
+    effects.push({ target, pad, t, side: Math.sign(target.x - pad.x) })
     if (item === menu[1]) tone(1250, 1760, 0.085)
     else if (item === menu[2]) tone(330, 110, 0.15)
     else tone(630, 380, 0.068)
@@ -789,10 +793,36 @@ function stall(stage, pad, money, hud, shake) {
   }
 }
 
+// The white tail bands catch much less light than the raised wings.
+// Glaze the feather tips once at atlas resolution, before the smaller
+// birds are resampled. Keep the lantern light inside the original alpha.
+let litMynah
+function marketPlumage() {
+  if (litMynah) return litMynah
+  const sheet = document.createElement('canvas')
+  sheet.width = art.mynah.width
+  sheet.height = art.mynah.height
+  const c = sheet.getContext('2d')
+  c.drawImage(art.mynah, 0, 0)
+  c.globalCompositeOperation = 'source-atop'
+  for (const row of [0, 384]) {
+    for (const [x, y] of [[50, 338], [397, 317], [820, 333], [1183, 255]]) {
+      const shade = c.createRadialGradient(x, y + row, 20, x, y + row, 85)
+      shade.addColorStop(0, '#191d2a85')
+      shade.addColorStop(1, '#191d2a00')
+      c.fillStyle = shade
+      c.fillRect(x - 85, y + row - 85, 170, 170)
+    }
+  }
+  litMynah = sheet
+  return sheet
+}
+
 // Atlas columns are perched, striding, upstroke, downstroke. Anchor walking
 // poses at the toes, but register flight frames on the breast under the wings.
-function plumage(c, frame, big, x, y, side, direction, tilt = 0, stretch = 1, sheet = art.mynah) {
+function plumage(c, frame, big, x, y, side, direction, tilt = 0, stretch = 1, sheet = marketPlumage()) {
   c.save()
+  c.imageSmoothingQuality = 'medium'
   c.translate(x, y)
   c.scale(direction, 1)
   c.rotate(tilt)
@@ -819,10 +849,14 @@ function fly(c, t, big, x, y, size, direction, tilt) {
 
 // Trace the front skewer on the satay platter, leaving the crockery behind.
 // The pivot is on the bare bamboo, a little way in from the end.
-function skewer(c, x, y, length, swing) {
+function skewer(c, x, y, length, swing, time) {
+  steam(c, time, x - length * 0.7 * Math.cos(swing), y + length * 0.7 * Math.sin(swing), length * 0.88)
   c.save()
   c.translate(x, y)
   c.rotate(-swing)
+  c.globalAlpha = 0.58
+  glow(c, -length * 0.66, 0, length * 0.79, length * 0.41, '#ffab35')
+  c.globalAlpha = 1
   c.scale(length / 260, length / 208)
   c.rotate(-0.57)
   c.translate(-1026, -312)
@@ -858,8 +892,17 @@ function skewer(c, x, y, length, swing) {
   c.lineWidth = 7
   c.strokeStyle = '#ffe291'
   c.stroke()
+  c.save()
   c.clip(meat)
   c.drawImage(art.patrolFeast, 0, 0)
+  // A travelling glint along the glaze as the bamboo swings.
+  const glint = (time * 1.6) % 1
+  c.globalCompositeOperation = 'screen'
+  glow(c, 809 + glint * 160, 177 + glint * 87, 20, 43, '#ffbf63')
+  c.restore()
+  c.lineWidth = 2.5
+  c.strokeStyle = '#ffdd8fbb'
+  c.stroke(meat)
   c.restore()
 }
 
@@ -905,14 +948,19 @@ function lookout({ c, w, h, t, size, tall, reduced }, departure, theft, startled
   glow(c, billX + side * 0.36, mix(y, billY + side * 0.8, rise), side * 0.58, side * 0.13, '#21130e')
   if (age >= 0.12) {
     const swing = 0.56 + 0.22 * jump + 0.26 * rise + (reduced ? 0 : 0.14 * Math.sin(12 * age))
-    skewer(c, billX, billY, side * (0.57 - dip * 0.38), swing)
+    skewer(c, billX, billY, side * (0.57 - dip * 0.38), swing, reduced ? 0 : t)
   }
   c.save()
+  if (flying) {
+    c.shadowColor = '#ffbd69b8'
+    c.shadowBlur = side * c.getTransform().a * 0.045
+  }
   c.translate(billX, billY)
+  c.imageSmoothingQuality = 'medium'
   c.scale(-1, 1)
   c.rotate(tilt)
   c.scale(side / 384, stretch * side / 384)
-  c.drawImage(art.mynah, frame * 384, 384, 384, 384, -bx, -by, 384, 384)
+  c.drawImage(marketPlumage(), frame * 384, 384, 384, 384, -bx, -by, 384, 384)
   c.restore()
 }
 
@@ -949,7 +997,7 @@ function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }
   const turn = Math.sin(angle)
   const turning = turn > 0.49
   const frontal = turn > 0.95
-  const sheet = turning ? art.mynahTurn : art.mynah
+  const sheet = turning ? art.mynahTurn : marketPlumage()
   const bound = !turning && !bird.boss && Math.floor(stride) % (gait > 0 ? 3 : 5) === 0
   const wingbeat = bound && hop > 0.48
   const direction = frontal ? (d < 1.4 ? 1 : -1) : Math.sign(Math.cos(angle))
@@ -1020,15 +1068,19 @@ function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }
   hud.occupied.push({ x, y: (bottom + top) / 2, w: height * span, h: bottom - top })
   if (!bird.boss && bird.hp === bird.max) return
   const bend = rightBend(d)
-  const crestX = frontal ? 0 : clamp(0.15 + reach * Math.sin(tilt), 0, 0.32)
+  // Register to the crest in each of the head-on tiles, including the
+  // sideways motion of the head as the bird leans into the turn.
+  const crestX = frontal ? 0 : bird.big ? 0.05 : 0.1
+  const recentDamage = ((bird.previousHp ?? bird.hp) - bird.hp) / bird.max
   hud.markers.push({
-    x: x + direction * height * mix(0.07, crestX, turn),
+    x: x + direction * height * (turning ? crestX + reach * Math.sin(tilt) : 0.07),
     y: top,
     bottom,
     bend,
     w: height * (bird.boss ? 0.84 : 0.63) + 4,
     h: barHeight,
     health: bird.hp / bird.max,
+    damage: reduced ? 0 : recentDamage * clamp((bird.flash + 0.22 - t) / 0.2),
     color: icy ? '#91f7ff' : bird.boss ? '#ff775b' : '#dbff86',
   })
 }
@@ -1061,7 +1113,9 @@ function takeoff(stage, e, hud) {
 function serve(stage, e, hud) {
   const { c, w, h, t, size, tall } = stage
   const age = t - e.t
-  const { x, y: ground } = footfall(stage, e)
+  // Track the recipient through the toss, including during overtakes.
+  // Departing birds stop advancing and leave the burst at the takeoff point.
+  const { x, y: ground } = footfall(stage, e.target ?? e)
   const y = ground - size * 0.04
   c.save()
   if (e.pad) {
@@ -1071,17 +1125,31 @@ function serve(stage, e, hud) {
     // stays low, leaving the lettering on the canopy visible.
     const forward = y > pad.y * h
     const height = cartHeight(pad, size, tall)
-    const startX = pad.x * w + Math.sign(x - pad.x * w) * height * 0.36
+    const startX = pad.x * w + e.side * height * 0.36
     const startY = pad.y * h - height * (forward ? 0.13 : 0.33)
     const u = clamp(age / 0.16)
     const rise = size * (forward ? 0.038 : 0.079)
     c.globalCompositeOperation = 'lighter'
     if (u < 1) {
-      for (let i = 5; i >= 0; i--) {
-        const f = clamp(u - i * 0.048)
-        const r = size * (0.019 - i * 0.003)
-        glow(c, mix(startX, x, f), mix(startY, y, f) - rise * Math.sin(f * Math.PI), r, r, color)
+      // Hot core and a tapering wake of sparks following the serving arc.
+      c.lineCap = 'round'
+      for (let i = 8; i > 0; i--) {
+        const f = Math.max(0, u - i * 0.046)
+        const end = Math.max(0, u - (i - 1) * 0.046)
+        const px = mix(startX, x, f)
+        const py = mix(startY, y, f) - rise * Math.sin(f * Math.PI)
+        const r = size * (0.018 - i * 0.002)
+        c.globalAlpha = 1 - i * 0.11
+        c.strokeStyle = color
+        c.lineWidth = r * 0.44
+        c.beginPath()
+        c.moveTo(px, py)
+        c.lineTo(mix(startX, x, end), mix(startY, y, end) - rise * Math.sin(end * Math.PI))
+        c.stroke()
+        glow(c, px, py, r, r, color)
+        oval(c, px, py + size * 0.002 * i * Math.sin(i * 4), size * 0.002, size * 0.002, '#fff6be')
       }
+      c.globalAlpha = 1
       c.globalCompositeOperation = 'source-over'
       feast(
         c,
@@ -1093,9 +1161,14 @@ function serve(stage, e, hud) {
     } else {
       const burst = (age - 0.16) / 0.3
       c.globalAlpha = clamp(1 - burst)
-      glow(c, x, y, size * 0.068, size * 0.068, color)
+      // Leave the face readable through the burst and throw a warm or
+      // icy reflection down onto the wet paving under the recipient.
+      glow(c, x, ground, size * 0.077, size * 0.014, color)
+      c.globalAlpha *= 0.55
+      glow(c, x, y, size * 0.056, size * 0.056, color)
+      c.globalAlpha = clamp(1 - burst)
       for (let i = 0; i < 12; i++) {
-        const angle = i * 2.4
+        const angle = i * 2.4 + e.target.seed
         const distance = size * (0.035 + 0.023 * (i % 3)) * Math.sqrt(burst)
         oval(
           c,
@@ -1127,8 +1200,8 @@ function serve(stage, e, hud) {
   c.restore()
 }
 
-// Cash can float in either direction. Prefer the crest, then try the
-// shoulders before placing a meter above the preceding bird.
+// Cash can float in either direction. Keep the crest under the middle
+// of the meter until we've also tried the shorter track at the bend.
 function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = false) {
   const rows = marker.text ? 5 : crowded ? 6 : 2
   const inset = marker.w / 2 + gap
@@ -1156,7 +1229,7 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
         candidates.push(p.x - reach, p.x + reach)
       }
       for (const x of candidates) {
-        if (!marker.text && !crowded && Math.abs(x - center) > marker.w * (0.35 + marker.bend * 0.65)) continue
+        if (!marker.text && !crowded && Math.abs(x - center) > marker.w * 0.22) continue
         const cost = Math.abs(x - center) + penalty
         if (x < left || x > right || cost >= score) continue
         if (neighbors.some((p) => Math.abs(x - p.x) < inset + p.w / 2 - 0.01)) continue
@@ -1169,7 +1242,35 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
   return best
 }
 
-function healthBar(c, marker, { x, y }, gap) {
+// The pointer ends at the bird, even when the gap between two walkers
+// forces the track out to one side. Keep the tip clear of the face.
+function pointer(c, marker, x, y) {
+  const below = y > marker.bottom
+  const anchorY = below ? marker.bottom : marker.y
+  const dx = marker.x - x
+  const half = marker.h * 0.42
+  const baseX = clamp(marker.x, x - marker.w / 2 + half, x + marker.w / 2 - half)
+  const baseY = y + Math.sign(anchorY - y) * marker.h * 0.32
+  const tipX = marker.x - clamp(dx * 0.2, -half, half)
+  const angle = Math.atan2(anchorY - baseY, tipX - baseX)
+  const ox = Math.sin(angle) * half
+  const oy = Math.cos(angle) * half
+  c.save()
+  c.beginPath()
+  c.moveTo(baseX - ox, baseY + oy)
+  c.lineTo(baseX + ox, baseY - oy)
+  c.lineTo(tipX, anchorY)
+  c.closePath()
+  c.lineJoin = 'round'
+  c.lineWidth = 2.4
+  c.strokeStyle = '#100c18'
+  c.stroke()
+  c.fillStyle = marker.color
+  c.fill()
+  c.restore()
+}
+
+function healthBar(c, marker, { x, y }) {
   const track = marker.w - 4
   const thickness = marker.h - 4
   // One HP on the boss would otherwise be half a pixel even at desktop
@@ -1178,22 +1279,17 @@ function healthBar(c, marker, { x, y }, gap) {
   const start = x - track / 2
   const critical = marker.health <= 0.1
   const rim = critical ? '#ffbb77' : '#fff4ccdc'
-  const direction = y > marker.bottom ? -1 : 1
-  const edge = y + direction * marker.h / 2
-  const tip = clamp(marker.x, x - track * 0.39, x + track * 0.39)
-  const aim = clamp(marker.x - tip, -gap * 3, gap * 3)
-  c.fillStyle = marker.color
-  c.beginPath()
-  c.moveTo(tip - gap, edge)
-  c.lineTo(tip + gap, edge)
-  c.lineTo(tip + aim, edge + direction * gap)
-  c.fill()
+  pointer(c, marker, x, y)
   c.save()
   c.shadowColor = '#0a0410'
   c.shadowBlur = 3 * c.getTransform().a
   c.shadowOffsetY = c.getTransform().a
   box(c, x, y, marker.w, marker.h, '#08091a', rim, 1)
   c.restore()
+  if (marker.damage) {
+    const trailing = track * (marker.health + marker.damage)
+    box(c, start + trailing / 2, y, trailing, thickness, '#ffac5b')
+  }
   box(c, start + fill / 2, y, fill, thickness, marker.color)
   box(c, start + fill / 2, y - thickness * 0.23, fill - thickness * 0.6, thickness * 0.23, '#ffffff77')
   if (critical) {
@@ -1207,16 +1303,15 @@ function drawMarkers({ c, w, h, gap, ceiling }, { occupied, markers }, camera) {
   for (const marker of markers) {
     let spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap)
     if (!marker.text && marker.bend && (!spot || marker.y - spot.y > marker.h * 1.8)) {
-      // At the narrowest part of the hairpin there's often only half a
-      // track between the canopy and the next bird's toes. Tuck a short
-      // meter there, or flip it beneath its owner with the pointer up.
-      const compact = { ...marker, w: Math.max(18, marker.w * 0.55) }
+      // Try a short centered track first. If the bird behind is standing
+      // directly over this crest, attach the meter just under the feet.
+      const compact = { ...marker, w: Math.max(18, marker.w * 0.68) }
       const beside = markerSpot(compact, occupied, camera, w, ceiling, floor, gap)
       if (beside && marker.y - beside.y <= marker.h) {
         spot = beside
         marker.w = compact.w
       } else {
-        const flipped = { ...marker, y: marker.bottom + marker.h + gap * 2 }
+        const flipped = { ...marker, y: marker.bottom + marker.h * 1.4 + gap * 2 }
         const below = markerSpot(flipped, occupied, camera, w, ceiling, floor, gap)
         if (below && below.y > marker.bottom) spot = below
       }
@@ -1234,7 +1329,7 @@ function drawMarkers({ c, w, h, gap, ceiling }, { occupied, markers }, camera) {
       box(c, x, y, marker.w, marker.h, marker.loss ? '#781e0f' : '#341c0ff5')
       label(c, marker.text, x, y, marker.font, marker.loss ? '#fff3ed' : '#ffe490')
       c.restore()
-    } else healthBar(c, marker, spot, gap)
+    } else healthBar(c, marker, spot)
   }
 }
 

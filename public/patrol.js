@@ -61,22 +61,44 @@ function near(a, b, radius) {
   return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < radius ** 2
 }
 
-// Ease close neighbours apart along the path as faster mynahs pass. Keep
-// distance, targeting and arrival times in the original simulation space.
+function heading(d) {
+  return Math.PI * (clamp((d - 0.76) / 0.38) - clamp((d - 1.66) / 0.38))
+}
+
+// Spread out along the paving first. Targeting, speed and arrival times
+// still use the unmodified distance, even when a bird pauses to let one by.
 function spaceFlock(birds, dt, w, h) {
-  const gap = Math.min(0.103, (h / w) * 0.098)
-  for (const bird of birds) {
-    const bend = Math.min(Math.abs(bird.d - 0.95), Math.abs(bird.d - 1.85))
-    const spacing = mix(gap, 0.098, clamp(1 - bend / 0.16))
+  const size = Math.min(w, h)
+  // Keep a little of the previous ordering so a group slowed by ice
+  // overtakes one bird at a time instead of all swapping places at once.
+  const order = birds.map((bird) => mix(bird.d, bird.visualD, 0.18))
+  for (const [i, bird] of birds.entries()) {
+    const angle = heading(bird.d)
+    const spacing = (0.12 * size) / Math.hypot(w * Math.cos(angle), h * Math.sin(angle))
     let offset = 0
-    for (const other of birds) {
+    for (const [j, other] of birds.entries()) {
       if (bird === other) continue
-      const distance = bird.d - other.d
-      offset += Math.sign(distance) * Math.max(0, spacing - Math.abs(distance)) * 0.5
+      const distance = Math.abs(bird.d - other.d)
+      const side = Math.sign(order[i] - order[j] || bird.seed - other.seed)
+      offset += side * Math.max(0, spacing - distance) * 0.5
     }
-    // A slower bird can pause to let one through, never slide backwards.
     const goal = bird.d + clamp(offset, -0.06, 0.06)
-    bird.visualD = clamp(goal, bird.visualD, bird.visualD + dt * 0.5)
+    bird.visualD = clamp(goal, bird.visualD, bird.visualD + dt * 0.4)
+  }
+
+  // Take opposite sides during the actual crossover. Measure in pixels so
+  // the same arc works on both narrow portrait bends and wide straights.
+  for (const bird of birds) {
+    const p = route(bird.visualD)
+    let pass = 0
+    for (const other of birds) {
+      if (bird === other || Math.abs(bird.visualD - other.visualD) > 0.14) continue
+      const q = route(other.visualD)
+      const distance = Math.hypot((p.x - q.x) * w, (p.y - q.y) * h)
+      const u = clamp((0.104 - distance / size) / 0.076)
+      pass += Math.sign(bird.seed - other.seed) * u * u * (3 - 2 * u)
+    }
+    bird.pass = clamp(pass, -1, 1)
   }
 }
 
@@ -85,14 +107,15 @@ function spaceFlock(birds, dt, w, h) {
 function footfall({ w, h, tall, size }, bird) {
   const d = Math.min(bird.visualD, 2.66)
   const p = route(d)
-  const angle = Math.PI * (clamp((d - 0.76) / 0.38) + clamp((d - 1.66) / 0.38))
-  const lane = bird.boss ? 0 : size * 0.009 * bird.lane
+  const angle = heading(d)
+  const normal = Math.atan2(h * Math.sin(angle), w * Math.cos(angle))
+  const lane = size * (0.011 * bird.lane * (1 - Math.abs(bird.pass)) + 0.038 * bird.pass)
   const entry = clamp((0.95 - d) / 0.19)
   const diner = tall ? clamp(1 - Math.abs(d - 0.28) / 0.14) : 0
   const y = p.y + entry * (tall ? -0.005 : 0.014) - diner * 0.01
   return {
-    x: w * p.x - lane * Math.sin(angle),
-    y: h * y + lane * Math.cos(angle),
+    x: w * p.x - lane * Math.sin(normal),
+    y: h * y + lane * Math.cos(normal),
     d,
   }
 }
@@ -129,6 +152,7 @@ export function patrol() {
     }
     if (!pad.level) pad.item = menu[choice]
     pad.level++
+    pad.painting = null
     pad.built = t
     money -= price
     if (!running) waveStart = t
@@ -149,7 +173,8 @@ export function patrol() {
     }
     birds.push({
       seed: remaining * 1.37,
-      lane: remaining % 2 ? 1 : -1,
+      lane: boss ? 0 : remaining % 2 ? 1 : -1,
+      pass: 0,
       visualD: 0,
       ...route(0),
       d: 0,
@@ -284,7 +309,7 @@ export function patrol() {
       c.save()
       c.transform(camera.zoom, 0, camera.lean, camera.zoom, camera.x, camera.y)
       c.drawImage(tall ? art.marketTall : art.market, 0, 0, w, h)
-      supper(stage, lives)
+      supper(stage, lives, hud)
       nightMarket(stage, wave, waveStart, bossEntry)
       for (const [i, pad] of pads.entries()) {
         const denied = clean || reduced ? 0 : clamp(1 - (t - (pad.denied ?? -1)) / 0.33)
@@ -394,7 +419,7 @@ function feast(c, frame, x, y, size) {
   c.drawImage(art.patrolFeast, frame * 384, 0, 384, 384, x - size / 2, y - size / 2, size, size)
 }
 
-function card({ c, t, reduced }, item, x, y, w, h, active, selected, money) {
+function card({ c, t, reduced, tall }, item, x, y, w, h, active, selected, money) {
   const press = reduced || !active ? 0 : Math.sin(Math.PI * clamp((t - selected) / 0.24))
   const accent = item.color
   c.save()
@@ -411,14 +436,15 @@ function card({ c, t, reduced }, item, x, y, w, h, active, selected, money) {
     box(c, 0, h / 2, w * 0.33, 3, '#fff8d5')
     glow(c, 0, h / 2, w * 0.28, 6, accent)
   }
-  const icon = Math.min(w * 0.37, h * 0.87)
+  const icon = Math.min(w * 0.37, h * 0.94)
   c.globalAlpha = 0.45
   glow(c, -w * 0.293, 0, icon * 0.74, icon * 0.64, accent)
   c.globalAlpha = money < item.cost ? 0.63 : 1
   feast(c, menu.indexOf(item), -w * 0.293, -press * 6, icon * (1 + 0.09 * press))
-  const font = clamp(Math.min(w * 0.12, h * 0.32), 10.5, 21)
-  label(c, item.name + '  $' + item.cost, w * 0.16, -h * 0.135, font, accent)
-  label(c, item.detail, w * 0.16, h * 0.177, Math.max(9.5, font * 0.76), '#fff5dd')
+  c.globalAlpha = money < item.cost ? 0.86 : 1
+  const font = clamp(Math.min(w * 0.12, h * (tall ? 0.32 : 0.41)), 10.5, 22)
+  label(c, item.name + '  $' + item.cost, w * 0.16, -h * 0.15, font, accent)
+  label(c, item.detail, w * 0.16, h * 0.205, Math.max(9.5, font * 0.77), '#fff5dd')
   c.restore()
 }
 
@@ -488,10 +514,28 @@ function satayCook(c, image, column) {
   c.restore()
 }
 
-// Bake the higher viewing angle once per stall. The paintings share a
+// The upgraded stall gets a second tier of its own striped canvas, with a
+// brass ridge and a pair of the market's silk lanterns under the eaves.
+function festivalCanopy(c, image) {
+  const w = image.width
+  const brass = c.createLinearGradient(0, 0, w, 0)
+  brass.addColorStop(0, '#a25a1f')
+  brass.addColorStop(0.32, '#fff4ba')
+  brass.addColorStop(0.66, '#e39330')
+  brass.addColorStop(1, '#ffdd79')
+  c.drawImage(image, 0, 106, w, 86, w * 0.09, 24, w * 0.82, 80)
+  box(c, w / 2, 20, w * 0.75, 21, brass, '#5f2f13', 5)
+  box(c, w / 2, 91, w * 0.97, 14, brass, '#56240d', 4)
+  for (const x of [54, w - 54]) {
+    glow(c, x, 244, 86, 96, '#ff832e')
+    feast(c, 3, x, 256, 134)
+  }
+}
+
+// Bake the higher viewing angle once per stall level. The paintings share a
 // 640px layout: expose more striped roof and worktop, compress the wheels
 // and front panel, then hang the readable lightbox over the valance.
-function cartPainting({ item, column }, mirrored) {
+function cartPainting({ item, column, level }, mirrored) {
   const image = art[item.image]
   const w = image.width
   const canvas = document.createElement('canvas')
@@ -508,8 +552,9 @@ function cartPainting({ item, column }, mirrored) {
   c.drawImage(image, 0, 342, w, 88, 0, 370, w, 130)
   c.drawImage(image, 0, 430, w, 210, 0, 500, w, 140)
   if (item === menu[2]) satayCook(c, image, column)
+  if (level === 2) festivalCanopy(c, image)
   c.restore()
-  c.drawImage(image, 0, 0, w, 86, 0, 119, w, 86)
+  c.drawImage(image, 0, 0, w, 86, -w * 0.12, 101, w * 1.24, 106)
   return canvas
 }
 
@@ -553,7 +598,10 @@ function stall(stage, pad, money, hud) {
   glow(c, x, y - height * 0.52, height * 0.77, height * 0.78, color)
   c.restore()
   cart(c, pad, x, y, height * (1 + bounce))
-  if (hud) hud.occupied.push({ x, y: y - height * 0.43, w: height * 0.78, h: height * 0.86 })
+  if (hud) {
+    const roof = height * (pad.level === 2 ? 1 : 0.88)
+    hud.occupied.push({ x, y: y - roof / 2, w: height * 0.78, h: roof })
+  }
   c.save()
   c.globalCompositeOperation = 'lighter'
   c.globalAlpha = 0.26 + 0.09 * Math.cos(6 * t + pad.x * 24) + kick * 0.36
@@ -649,44 +697,55 @@ function mynah(stage, { bird, x, y, d }, hud) {
   const scale = tall ? Math.min(size * 1.08, h * 0.72) : size
   const height = scale * (bird.boss ? 0.12 : bird.big ? 0.102 : 0.086)
   const gait = Math.sin(bird.seed * 1.7)
-  const stride = d * (15 + 2 * gait) + bird.seed
+  // Vary the pause on planted feet and the occasional wing-assisted bound.
+  // Drive both with distance so an iced bird slows its gait with its travel.
+  const stride = d * (14 + 2.6 * gait) + bird.seed
   const step = stride % 1
-  const hop = reduced ? 0 : Math.sin(Math.PI * clamp((step - 0.18) / 0.72))
-  const wingbeat = !bird.boss && Math.floor(stride) % (gait > 0 ? 5 : 7) === 0 && hop > 0.6
-  const lift = height * hop * (wingbeat ? 0.18 : 0.085)
+  const pause = 0.17 + 0.12 * gait
+  const hop = reduced ? 0 : Math.sin(Math.PI * clamp((step - pause) / (0.93 - pause)))
+  const bound = !bird.boss && Math.floor(stride) % (gait > 0 ? 3 : 5) === 0
+  const wingbeat = bound && hop > 0.48
+  const lift = height * hop * (bound ? 0.25 : 0.095 + 0.035 * gait)
   const direction = d > 0.95 && d < 1.85 ? -1 : 1
   const icy = bird.frost > t
   const hit = clamp((bird.flash - t) / 0.11)
-  const frame = step < 0.25 || step > 0.87 ? 0 : 1
-  const tilt = 0.06 * gait + 0.11 * Math.sin(step * tau) - 0.16 * hit
-  const landing = (frame ? 1 : 0.91) - Math.max(0, 0.12 - step) + hit * 0.05
+  const frame = step < pause || step > 0.93 ? 0 : 1
+  const wing = step < (pause + 0.93) / 2 ? 2 : 3
+  const bob = Math.sin(stride * Math.PI + bird.seed)
+  const tilt = 0.08 * gait + 0.13 * Math.sin(step * tau) + 0.1 * bob - 0.16 * hit
+  const landing = (frame ? 1 : 0.91 - 0.08 * bob) - Math.max(0, 0.12 - step) + hit * 0.05
   c.save()
   c.globalAlpha = 0.18
-  plumage(c, wingbeat ? 2 : frame, bird.big, x, y + 0.32 * lift, height, direction, tilt, -0.25)
+  plumage(c, wingbeat ? wing : frame, bird.big, x, y + 0.32 * lift, height, direction, tilt, -0.25)
   c.restore()
-  const toes = x + direction * height * 0.09
-  glow(c, toes, y, height * (0.39 - 0.07 * hop), height * 0.075, '#0c0b09')
   if (icy || bird.boss) {
     glow(c, x, y - height * 0.23, height * 0.7, height * 0.72, icy ? '#6befff' : '#ff471e')
   }
 
   const feet = y - lift - hit * height * 0.085
   const entry = clamp(1 - d / 0.136)
+  const toes = x + direction * height * 0.09
+  c.save()
+  c.globalAlpha = 1 - 0.55 * Math.max(entry, hop)
+  glow(c, x, y + height * 0.02, height * 0.6, height * 0.16, '#190a05')
+  if (!entry && !wingbeat) {
+    glow(c, toes, y, height * 0.43, height * 0.088, '#0a0605')
+    c.globalAlpha = (1 - hop) * (1 - hit)
+    oval(c, toes, y, height * 0.21, height * 0.028, '#090609cc')
+  }
+  c.restore()
   c.save()
   // Warm rim from the stall lights separates dark crests from the crowd.
   if (d < 0.9) {
-    c.shadowColor = '#ffd899de'
-    c.shadowBlur = height * c.getTransform().a * 0.064 * clamp((0.9 - d) / 0.12)
+    c.shadowColor = '#ffdda2'
+    c.shadowBlur = height * c.getTransform().a * 0.056 * clamp((0.9 - d) / 0.12)
   }
   if (entry) {
     fly(c, t, bird.big, x, feet - height * (0.45 + entry * 0.7), height * 1.12, 1, 0.12)
   } else if (wingbeat) {
-    plumage(c, 2, bird.big, x, feet - height * 0.32, height, direction, tilt, 0.83)
+    const chest = feet - height * (wing === 2 ? 0.32 : 0.42)
+    plumage(c, wing, bird.big, x, chest, height, direction, tilt, 0.83)
   } else {
-    c.save()
-    c.globalAlpha = (1 - hop) * (1 - hit)
-    glow(c, toes, y, height * 0.24, height * 0.044, '#100805')
-    c.restore()
     plumage(c, frame, bird.big, x, feet, height, direction, tilt, landing)
   }
   c.restore()
@@ -701,7 +760,7 @@ function mynah(stage, { bird, x, y, d }, hud) {
   // The striding frame crouches well below the perched crest. Follow the
   // painted silhouette through takeoff, recoil and turns, not the tile.
   const crest = frame ? (bird.big ? 0.79 : 0.69) : 0.96
-  const reach = wingbeat ? 0.84 : crest * landing - tilt * 0.21
+  const reach = wingbeat ? (wing === 2 ? 0.84 : 0.62) : crest * landing - tilt * 0.21
   const top = feet - height * (entry ? 1.14 + entry * 0.7 : reach)
   const bottom = feet - height * entry * 0.7
   hud.occupied.push({ x, y: (bottom + top) / 2, w: height * 0.92, h: bottom - top })
@@ -710,7 +769,7 @@ function mynah(stage, { bird, x, y, d }, hud) {
     x: x + direction * height * 0.07,
     y: top,
     below: bottom,
-    preferBelow: d > 0.95 || (bird.boss && !tall),
+    preferBelow: Math.abs(bird.pass) > 0.3 ? bird.pass * direction > 0 : d > 0.95 || (bird.boss && !tall),
     w: height * (bird.boss ? 0.84 : 0.58) + 3,
     h: clamp(height * 0.07, 3, 6) + 3,
     health: bird.hp / bird.max,
@@ -795,7 +854,7 @@ function serve(stage, e, hud) {
 
 // Cash can float around a crowd. Keep each bar on its bird's centreline
 // and switch edges before moving it a row away.
-function markerSpot(marker, occupied, camera, w, ceiling, floor, gap) {
+function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, rows = marker.text ? 5 : 2) {
   const inset = marker.w / 2 + gap
   const offset = marker.h / 2 + gap
   const above = marker.text ? marker.y : marker.y - offset
@@ -803,7 +862,7 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap) {
   const step = marker.h + gap
   let best
   let score = Infinity
-  for (let i = 0; i <= (marker.text ? 5 : 1); i++) {
+  for (let i = 0; i <= rows; i++) {
     for (const side of [-1, 1]) {
       const row = side < 0 ? above - i * step : below + i * step
       const prefersSide = marker.text || marker.preferBelow === (side > 0)
@@ -843,18 +902,10 @@ function drawMarkers({ c, w, h, size }, { occupied, markers }, camera, cardBotto
   for (const marker of markers) {
     let spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap)
     if (!spot && !marker.text) {
-      // In a packed flock, tuck bars against the feet even if they brush
-      // another bird's feathers. Never send them out over a different stall.
-      const bars = occupied.filter((p) => p.bar).sort((a, b) => a.y - b.y)
-      let y = Math.max(marker.below, ceiling) + marker.h / 2
-      const left = -(camera.x + y * camera.lean) / camera.zoom + marker.w / 2
-      const x = clamp(marker.x, left, left + w / camera.zoom - marker.w)
-      for (const bar of bars) {
-        if (Math.abs(bar.x - x) >= (bar.w + marker.w) / 2) continue
-        const spacing = (bar.h + marker.h) / 2 + 1
-        if (Math.abs(bar.y - y) < spacing) y = bar.y + spacing
-      }
-      spot = { x, y }
+      // In a crowd, let a bar brush feathers before it covers another
+      // bar or the dishes. Keep the same camera and screen constraints.
+      const fixed = occupied.filter((p) => p.bar || p.table)
+      spot = markerSpot(marker, fixed, camera, w, ceiling, floor, gap, 6)
     }
     if (!spot) continue
     const { x, y } = spot
@@ -926,9 +977,19 @@ const tallDishes = [
 ]
 const dippingBowls = { wide: [2384, 1239, 10, 8], tall: [1344, 2157, 25, 21] }
 
-function supper({ c, w, h, size, tall, t, reduced }, lives) {
+function supper({ c, w, h, size, tall, t, reduced }, lives, hud) {
   const market = tall ? art.marketTall : art.market
   const dishes = tall ? tallDishes : wideDishes
+  // Reserve the whole tabletop, including the empty plates that track losses.
+  if (hud) {
+    hud.occupied.push({
+      x: w * (tall ? 0.875 : 0.885),
+      y: h * 0.785,
+      w: w * (tall ? 0.164 : 0.108),
+      h: h * (tall ? 0.094 : 0.144),
+      table: true,
+    })
+  }
   c.save()
   c.scale(w / market.width, h / market.height)
   const empty = dishes.slice(0, dishes.length - lives)
@@ -1010,11 +1071,12 @@ function nightMarket({ c, w, h, size, tall, t, reduced }, wave, waveStart, bossE
     oval(c, x, grillY - size * 0.165 * u, r, r * 1.5, '#ffda70')
   }
   // Fall off into cool shade behind the birds, ending at the lit paving.
-  const edge = h * (tall ? 0.231 : 0.272)
+  const edge = h * (tall ? 0.255 : 0.293)
   const shade = c.createLinearGradient(0, edge - h * 0.18, 0, edge)
   shade.addColorStop(0, '#10132600')
-  shade.addColorStop(0.48, '#10132685')
-  shade.addColorStop(0.83, '#0b1123a6')
+  shade.addColorStop(0.42, '#0b1020a8')
+  shade.addColorStop(0.68, '#070c1acc')
+  shade.addColorStop(0.8, '#090f20b8')
   shade.addColorStop(1, '#0b112300')
   c.fillStyle = shade
   c.fillRect(0, edge - h * 0.18, w, h * 0.18)

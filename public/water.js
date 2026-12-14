@@ -799,19 +799,50 @@ function snaggedChair(ctx, width, height) {
   ctx.restore()
 }
 
+// Fan the photographed rays around the tail stock, keeping their bronze
+// highlights. Trim the fork to the rounded rim of a barramundi's tail.
+let barramundi
+function fanTail() {
+  const fin = canvas2d()
+  const { width, height } = art.fish
+  fin.canvas.width = width
+  fin.canvas.height = height
+  fin.scale(width / 538, height / 640)
+  fin.beginPath()
+  fin.moveTo(0, 0)
+  fin.lineTo(385, 0)
+  fin.lineTo(385, 480)
+  fin.bezierCurveTo(415, 356, 503, 399, 519, 450)
+  fin.bezierCurveTo(540, 512, 462, 537, 405, 556)
+  fin.lineTo(405, 640)
+  fin.lineTo(0, 640)
+  fin.clip()
+  fin.drawImage(art.fish, 0, 0, 538, 640)
+  fin.globalCompositeOperation = 'destination-over'
+  fin.translate(391, 537)
+  for (const angle of [-0.15, 0.14, -0.32, 0.32, 0.44, 0.55, 0.67]) {
+    fin.save()
+    fin.rotate(angle)
+    fin.drawImage(art.fish, width * 0.75, height * 0.6, width * 0.25, height * 0.28,
+      12, -153, 134.5, 179.2)
+    fin.restore()
+  }
+  return fin.canvas
+}
+
 // Follow a bend from the tail stock to the tip. Each strip spans two
 // samples of the curve, so the silhouette stays continuous as it flexes.
-function flexTail(ctx, image, root, width, height, bend) {
+function flexTail(ctx, image, root, width, height, bend, top = 0) {
   const step = (1 - root) / 32
   let y = 0
   for (let i = 0; i < 32; i++) {
     const u = root + i * step
     const next = bend((i + 1) / 32)
     ctx.save()
-    ctx.translate(u * width, y)
+    ctx.translate(u * width, top * height + y)
     ctx.transform(1, (next - y) / (step * width), 0, 1, 0, 0)
-    ctx.drawImage(image, u * image.width, 0, step * image.width, image.height,
-      0, 0, step * width + 0.75, height)
+    ctx.drawImage(image, u * image.width, top * image.height, step * image.width, (1 - top) * image.height,
+      0, 0, step * width + 0.75, (1 - top) * height)
     ctx.restore()
     y = next
   }
@@ -834,20 +865,36 @@ function catchPose(view, chair, spot, age) {
   function paint(ctx) {
     ctx.save()
     ctx.rotate(rotation)
-    const image = chair ? art.chair : art.fish
+    const image = chair ? art.chair : (barramundi ??= fanTail())
     const width = (height * image.width) / image.height
     if (chair) snaggedChair(ctx, width, height)
     else {
       // The mouth stays on the hook as a slower kick travels out along
       // the curled part of the fish, which points across the image.
       const kick = age * 8.4 + 1.2 * sin(age * 3.4)
-      const strength = 0.115 + 0.079 * exp(-age * 1.2)
-      ctx.transform(1, 0, 0.059 * sin(kick), 1, -width * 0.2, 0)
-      const root = 0.49
-      ctx.drawImage(image, 0, 0, image.width * root, image.height, 0, 0, width * root + 0.75, height)
-      flexTail(ctx, image, root, width, height, (f) =>
-        height * f * f * (0.033 + strength * sin(kick - f * 1.54)),
-      )
+      const strength = 0.129 + 0.07 * exp(-age * 1.2)
+      ctx.translate(-width * 0.2, 0)
+      // Ease the sideways swing in below the gills. Match the slope at
+      // the waist, where the spine turns to run across the image.
+      const sway = 0.17 * sin(kick)
+      const waist = 0.55
+      const step = waist / 18
+      for (let i = 0; i < 18; i++) {
+        const v = step * i
+        ctx.save()
+        ctx.translate(height * sway * v * v / (2 * waist), height * v)
+        ctx.transform(1, 0, sway * (v + step / 2) / waist, 1, 0, 0)
+        ctx.drawImage(image, 0, v * image.height, image.width, step * image.height,
+          0, 0, width, step * height + 0.75)
+        ctx.restore()
+      }
+      ctx.transform(1, 0, sway, 1, -height * sway * waist / 2, 0)
+      // Start beyond the right edge of the waist so the join stays sealed.
+      const root = 0.47
+      ctx.drawImage(image, 0, waist * image.height, image.width * root, image.height * (1 - waist),
+        0, waist * height, width * root + 0.75, height * (1 - waist))
+      flexTail(ctx, image, root, width, height,
+        (f) => height * ease(f) * (0.024 + strength * sin(kick - f * 1.68)), waist)
     }
     ctx.restore()
   }
@@ -881,7 +928,17 @@ function landed(view, pose, age, spot) {
     oval(c, x + dx, y + dy, height * 0.002, height * (0.002 + 0.012 * life), '#fffdebb9')
   }
   if (chair) splash(c, origin - span * 0.04, surface, span * 0.78, age - 0.052, true, 1)
-  else splash(c, origin - direction * span * 0.09, surface, span * 0.64, age - 0.052, true, -direction)
+  else {
+    splash(c, origin - direction * span * 0.09, surface, span * 0.64, age - 0.052, true, -direction)
+    if (age > 0.12 && age < 1.32) {
+      // Leave the tail slap at the point of emergence as the line swings away.
+      const contact = catchPose(view, false, spot, 0.235)
+      const slap = clamp(contact.x - contact.height * 0.26, span * 0.09, w - span * 0.09)
+      const beat = age - 0.12
+      ring(c, slap, surface, span * (0.047 + beat * 0.26), 1 - ease(beat))
+      splash(c, slap, surface, span * 0.49, beat * 1.45, false, -1)
+    }
+  }
 }
 
 function rod(view, reach, bend, spot) {
@@ -973,24 +1030,38 @@ function bobber(c, r, rotation) {
 }
 
 // A hooked fish slipping free cuts a short V back towards open water.
-function escapeWake(c, x, y, size, age, direction) {
+function escapeWake(c, x, y, size, age, direction, submerged) {
   if (age >= 3.2) return
-  const rush = 1 - exp(-3 * age)
+  const rush = 1 - exp(-2.7 * age)
+  const fade = 1 - ease(age / 3.2)
   c.save()
   c.translate(x, y)
   c.scale(direction * size, size)
-  const fade = 1 - ease(age / 3.2)
-  const foam = seaFoam()
-  for (let i = 0; i < 58; i++) {
-    const u = seed(i)
-    if (u > rush) continue
-    const trail = rush - u
-    const dx = u * 0.34 + 0.043 * (seed(i + 5) - 0.5)
-    const dy = -0.046 * u + (i % 2 ? 1 : -1) * trail * (0.03 + age * 0.019) +
-      0.008 * sin(u * 14 + age * 3) + 0.017 * (seed(i + 11) - 0.5)
-    c.globalAlpha = fade * (0.32 + 0.56 * seed(i + 9))
-    oval(c, dx, dy, 0.037, 0.005, '#092d3377', -0.11)
-    c.drawImage(foam, dx - 0.053, dy - 0.014, 0.106, 0.023)
+  // Refract the dark troughs through the plate, keeping a broken,
+  // sunlit lip just above each one as they diverge behind the fish.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 66; i++) {
+      const u = i / 66
+      if (u > rush) break
+      const trail = rush - u
+      const n = i + side * 73
+      const dx = u * 0.46
+      const dy = -u * 0.058 + side * trail * (0.039 + age * 0.019) +
+        0.005 * sin(12 * u + age * 2) + 0.003 * sin(33 * u - age * 3)
+      const slope = -0.13 - side * (0.09 + age * 0.04) + 0.13 * cos(12 * u + age * 2)
+      const strength = fade * (1 - 0.77 * trail) * (0.6 + 0.4 * seed(n))
+      c.globalAlpha = strength
+      if (submerged) {
+        oval(c, dx, dy, 0.024, 0.006, '#1231329c', slope)
+        oval(c, dx, dy - 0.005, 0.016, 0.002, '#fff1c378', slope)
+        continue
+      }
+      const crest = dy + 0.004 * (seed(n + 3) - 0.5)
+      oval(c, dx, crest, 0.014, 0.003, '#0e363a9f', slope)
+      c.globalAlpha = Math.sqrt(strength)
+      oval(c, dx, crest - 0.002, seed(n + 6) * 0.014, 0.002, '#fff9dd', slope)
+      oval(c, dx, crest + side * seed(n + 1) * 0.012, 0.0037, 0.0012, '#fff9dd', slope)
+    }
   }
   c.restore()
 }
@@ -1039,8 +1110,9 @@ export function fishing() {
     const pose = caught && catchPose(view, chair, spot, age)
     layer.clearRect(0, 0, w, h)
     let impact
+    const escapeDirection = spot > 0.5 ? -1 : 1
     if (state === 'missed') {
-      escapeWake(layer, X, Y, size, age, spot > 0.5 ? -1 : 1)
+      escapeWake(layer, X, Y, size, age, escapeDirection, true)
       impact = [X, Y, age, 1 - ease(age * 0.55)]
     }
     if (waiting && cast === 1) {
@@ -1076,7 +1148,10 @@ export function fishing() {
       hint(chair ? 'Wah, a whole chair. Tap to cast again.' : 'A barramundi! Tap to cast again.')
       return
     }
-    if (state === 'missed') splash(c, X, Y, size * 0.23, age * 1.5)
+    if (state === 'missed') {
+      escapeWake(c, X, Y, size, age, escapeDirection, false)
+      splash(c, X, Y, size * 0.23, age * 1.5)
+    }
     const reach = waiting ? sin(PI * cast) : 0
     const bend = bite ? 0.066 + 0.072 * pull - 0.038 * rebound : 0.055 * reach + 0.012
     const [tipX, tipY] = rod(view, reach, bend, waiting ? mix(0.5, spot, cast) : 0.5)
@@ -1297,6 +1372,10 @@ function beacon(ctx, height, t) {
   ctx.save()
   ctx.translate(0, height * 0.047)
   ctx.rotate(0.038 * sin(t * 2.9))
+  const y = -height * 1.383
+  glow(ctx, 0, y, height * 1.38, '#ff730b', 0.21 + 0.23 * light)
+  glow(ctx, 0, y, height * 0.48, '#ffa824', 0.5 + 0.47 * light)
+  ctx.save()
   ctx.translate(-width / 2, -height * 1.48)
   ctx.scale(width / buoy.width, height / buoy.height)
   const band = buoy.height * 0.24
@@ -1305,12 +1384,21 @@ function beacon(ctx, height, t) {
   ctx.drawImage(buoy, 0, band, buoy.width, rail, 0, band - 1, buoy.width, rail * 2.2 + 2)
   const base = buoy.height - band - rail
   ctx.drawImage(buoy, 0, band + rail, buoy.width, base, 0, band + rail * 2.2, buoy.width, base)
+  // Keep the ironwork legible over the moon path at phone sizes.
+  ctx.strokeStyle = '#201523e6'
+  ctx.lineWidth = Math.max(9, 1.35 * buoy.height / height)
+  ctx.beginPath()
+  for (const x of [55, 108, 141, 196]) {
+    ctx.moveTo(x, 131)
+    ctx.lineTo(x, 565)
+  }
+  for (const y of [131, 359, 561]) {
+    ctx.moveTo(52, y)
+    ctx.lineTo(199, y)
+  }
+  ctx.stroke()
   ctx.restore()
-  const y = -height * 1.336
-  glow(ctx, 0, y, height * 1.38, '#ff730b', 0.21 + 0.23 * light)
-  glow(ctx, 0, y, height * 0.48, '#ffa824', 0.5 + 0.47 * light)
   glow(ctx, 0, y, height * 0.18, '#fff98f')
-  ctx.save()
   ctx.translate(0, y)
   ctx.scale(1, 0.033)
   glow(ctx, 0, 0, height * (1.29 + light), '#ffd18f', 0.46 + 0.3 * light)
@@ -1346,11 +1434,57 @@ function churn(layer, x, y, span, age) {
   ring(layer, x, y, width * 0.58, opacity * 0.74)
 }
 
-// Normalized origins along the chin, belly, pectoral fins and flukes.
+// Strips along the chin, belly, pectoral fins and flukes, in sprite space.
 const runoff = [
-  [0.13, 0.32], [0.24, 0.415], [0.45, 0.55], [0.68, 0.63],
-  [0.41, 0.87], [0.60, 0.61], [0.82, 0.94], [0.97, 0.85],
+  [0.08, 0.19, 0.16, 0.27], [0.17, 0.28, 0.27, 0.4],
+  [0.36, 0.45, 0.53, 0.52], [0.56, 0.51, 0.75, 0.56],
+  [0.38, 0.8, 0.425, 0.87], [0.55, 0.55, 0.603, 0.615],
+  [0.798, 0.96, 0.87, 0.825], [0.89, 0.765, 0.969, 0.82],
 ]
+
+function peelingWater(c, span, age, rise, project) {
+  const flow = rise * (1 - ease((age - 1.12) / 1.6))
+  if (!flow) return
+  c.save()
+  c.scale(span, span)
+  const spray = (spraySheet ??= featherSpray())
+  for (let i = 0; i < runoff.length; i++) {
+    const [a, b, endA, endB] = runoff[i]
+    // The belly drains first. The flukes are still throwing off sheets
+    // as they clear the surface, just before the top of the arc.
+    const belly = i === 2 || i === 3
+    const length = (belly || i >= 6 ? 0.29 : 0.135) * flow
+    const drift = 0.24 + 0.16 * sin(age * 4 + i)
+    for (let j = 0; j < 18; j++) {
+      const u = j / 17
+      const n = i * 18 + j
+      const [x, y] = project(mix(a, endA, u), mix(b, endB, u))
+      const pulse = 0.5 + 0.5 * sin(u * 14 + i + age * 7)
+      const fall = length * (0.23 + 0.45 * pulse + 0.47 * seed(n))
+      const slope = drift + 0.24 * (seed(n + 1) - 0.5)
+      const width = 0.005 + 0.008 * seed(n + 5)
+      // Turn a slice of the spray upside down. The dense edge hugs
+      // the skin while the fragmented crest streams down and away.
+      c.save()
+      c.transform(1, 0, slope, 1, x, y)
+      c.globalAlpha = flow * (0.08 + 0.17 * seed(n + 3))
+      oval(c, 0, fall * 0.22, width, fall * 0.41, '#74b4c8')
+      c.globalCompositeOperation = 'screen'
+      c.globalAlpha = flow * (0.34 + 0.51 * seed(n + 3))
+      c.scale(1, -1)
+      const cut = (0.21 + 0.06 * seed(n + 8)) * spray.width
+      c.drawImage(spray, cut, 0, spray.width * 0.036, spray.height,
+        -width, -fall * 1.28, width * 2, fall * 1.44)
+      c.restore()
+      // The thinning edge separates into bright falling beads.
+      const f = fract(age * 2.8 + seed(n + 7))
+      c.globalAlpha = flow * (1 - f)
+      oval(c, x + fall * slope * (1 + f), y + fall + 0.11 * f * f,
+        width * 0.19, width * (0.91 - f * 0.67), '#e3faff', -drift)
+    }
+  }
+  c.restore()
+}
 
 // A heavier forward surge rolls over a lower, delayed backwash.
 function landingFoam(c, x, y, span, age) {
@@ -1431,10 +1565,24 @@ function breach(view, layer, age, level, track) {
   const angle = 0.92 - u * 1.52
   const scale = 1 - 0.13 * sin(u * PI)
   const sweep = (a, b) => {
-    if (a < 0.45) return span * 0.11 * sin(age * 3.6 - 0.8) * ease((b - 0.52) / 0.46)
-    return span * 0.039 * sin(age * 3.6 - 1.5) * ease((b - 0.56) / 0.12)
+    if (a < 0.45) {
+      const reach = clamp((b - 0.52) / 0.39)
+      return span * 0.125 * sin(age * 3.8 - 0.48 * reach) * reach ** 1.35
+    }
+    return span * 0.046 * sin(age * 3.8 - 1.2) * ease((b - 0.56) / 0.09)
   }
-  const tail = (f) => span * f * f * 0.123 * sin(age * 3.9 - 1.2 * f + 0.6)
+  const tail = (f) => span * (
+    0.104 * ease(f / 0.79) * sin(age * 3.9 - f) +
+    0.078 * ease((f - 0.49) / 0.51) * sin(age * 4.2 - 1.75)
+  )
+  function project(a, b) {
+    const dx = a - 0.5 + (a < 0.64 ? sweep(a, b) / span : 0)
+    const dy = ((b - 0.5) * 0.526 + tail(clamp((a - 0.64) / 0.36)) / span) * scale
+    return [
+      x / span + dx * cos(angle) - dy * sin(angle),
+      y / span + dy * cos(angle) + dx * sin(angle),
+    ]
+  }
   function paint(ctx) {
     ctx.save()
     ctx.translate(x, y)
@@ -1458,17 +1606,18 @@ function breach(view, layer, age, level, track) {
     c.beginPath()
     c.rect(0, 0, w, level)
     c.clip()
+    peelingWater(c, span, age, rise, project)
     paint(c)
     // Strands cling to the rotating animal, then break up into silver rain.
     c.globalCompositeOperation = 'screen'
     for (let i = 0; i < 270; i++) {
-      const [a, b] = runoff[i % runoff.length]
-      const dx = (a - 0.5 + (seed(i + 34) - 0.5) * 0.077) * span + (a < 0.64 ? sweep(a, b) : 0)
-      const dy = ((b - 0.5) * 0.526 * span + tail(clamp((a - 0.64) / 0.36))) * scale
+      const [a, b, endA, endB] = runoff[i % runoff.length]
+      const along = seed(i + 34)
+      const [ox, oy] = project(mix(a, endA, along), mix(b, endB, along))
       const fall = fract(seed(i) + age * (1.1 + seed(i + 3) * 0.76))
       const drift = (seed(i + 9) - 0.22) * 0.25
-      const px = x + dx * cos(angle) - dy * sin(angle) + drift * fall * span
-      const py = y + dy * cos(angle) + dx * sin(angle) + span * fall * (0.05 + 0.4 * fall)
+      const px = span * (ox + drift * fall)
+      const py = span * (oy + fall * (0.05 + 0.4 * fall))
       const r = span * (0.0009 + 0.0027 * seed(i + 23) ** 2)
       const stretch = 1 + 5 * seed(i + 8) * (1 - fall) ** 5
       c.globalAlpha = rise * (1 - fall * 0.74) * (0.27 + seed(i + 12) * 0.68)
@@ -1482,6 +1631,7 @@ function breach(view, layer, age, level, track) {
 
 export function sailing() {
   const launch = distantLaunch()
+  let followingLight = false
   let boatX = 0.38,
     boatY = 0.8,
     course = 0,
@@ -1489,7 +1639,6 @@ export function sailing() {
   let power = 0,
     turn = 0,
     pan = 0,
-    finale,
     lastLight = -4
   const markers = [
     [0.74, 0.67],
@@ -1504,20 +1653,28 @@ export function sailing() {
     const size = Math.min(w, h)
     const heightAt = (v) => size * (v - 0.32) * 0.405
     const widthAt = (v) => (heightAt(v) * art.boat.width) / art.boat.height
-    const clearance = (v) => Math.max(0.05, widthAt(v) / (2 * w) + 0.012)
+    const portrait = ease((h / w - 0.72) * 3.4)
+    const clearance = (v) => Math.max(0.05, widthAt(v) / (2 * w) + 0.012 + portrait * 0.052)
     markers[3][0] = Math.max(0.13, clearance(markers[3][1]) + 0.012)
     markers[4][0] = Math.min(0.82, 1 - clearance(markers[4][1]) - 0.012)
     let lightHeight = Math.max(43, size * 0.12)
     const target = markers[course]
-    // Holding anywhere on the lamp or its cage sails to the waterline.
-    const onBeacon = target && Math.abs(x - target[0] * w) < lightHeight * 0.36 &&
-      y >= target[1] * h - Math.max(lightHeight * 1.56, heightAt(boatY) * 1.15) &&
-      y <= target[1] * h + size * 0.056
+    // Remember a tap even when it lands between frames. A drag away
+    // from the glowing cage immediately returns steering to the pointer.
+    if (view.pressed || held) {
+      followingLight =
+        !!target &&
+        Math.abs(x - target[0] * w) < Math.max(24, lightHeight * 0.43) &&
+        y >= target[1] * h - Math.max(lightHeight * 1.65, heightAt(target[1]) * 1.22) &&
+        y <= target[1] * h + size * 0.056
+    }
     const inset = clearance(boatY)
-    const dx = held ? clamp(x / w, inset, 1 - inset) - boatX : 0
     const coast = 0.65 + Math.max(0, 0.45 - boatX) * 0.28
-    const aimY = onBeacon ? target[1] : y / h
-    const dy = held ? clamp(aimY, coast, 0.88) - boatY : 0
+    const aimX = followingLight ? target[0] : x / w
+    const aimY = followingLight ? target[1] : y / h
+    const steering = held || followingLight
+    const dx = steering ? clamp(aimX, inset, 1 - inset) - boatX : 0
+    const dy = steering ? clamp(aimY, coast, 0.88) - boatY : 0
     const moving = Math.abs(dx) + Math.abs(dy) > 0.006
     if (Math.abs(dx) > 0.015 && Math.sign(dx) !== heading) {
       heading = Math.sign(dx)
@@ -1528,21 +1685,17 @@ export function sailing() {
     power = mix(power, moving ? 1 : 0, 1 - exp(-dt * 5))
     pan = mix(pan, boatX - 0.5, 1 - exp(-dt * 2))
     turn *= exp(-dt * 6)
-    const breachAge = (t + 14) % 22
     if (course < markers.length) {
       const [u, v] = markers[course]
       if (Math.hypot((u - boatX) * w, (v - boatY) * h) < size * 0.075) {
+        followingLight = false
         course++
         tone?.(320 + course * 55, 880 + course * 160, 0.64)
         lastLight = t
-        if (course === markers.length) {
-          // Let an ongoing leap play through when the final lantern is reached.
-          finale = breachAge < 3.1 ? t - breachAge : t
-        }
       }
     }
 
-    const final = finale !== undefined
+    const final = course === markers.length
     const since = t - lastLight
     const pitch = sin(3 * t) * 0.029 + sin(t * 5.39) * 0.012 - 0.038 * power
     const height = heightAt(boatY)
@@ -1557,12 +1710,13 @@ export function sailing() {
     layer.clearRect(0, 0, w, h)
     const paintBoat = (ctx) => ferry(ctx, height, face, pitch)
     const level = h * 0.598 + 0.008 * h * sin(t * 1.12)
-    const age = final ? (t - finale) % 17 : breachAge
+    // Start the first breach on the fifth pickup, even on a slow crossing.
+    const age = final ? since % 17 : -1
     // The distant ferry crosses between leaps, leaving the splash zone
     // clear. Fade its current crossing if a collection triggers a new leap.
     const interrupted = final && since < 0.65
     const cycle = final && !interrupted ? 17 : 22
-    const crossing = interrupted ? breachAge : age
+    const crossing = final && !interrupted ? age : (t + 14) % 22
     const farX = (1.14 - 1.28 * ((crossing - 4.8) / (cycle - 4.8))) * w
     const farY = level + size * 0.023
     const farHeight = size * 0.046
@@ -1570,7 +1724,6 @@ export function sailing() {
     const far = (ctx) => ferry(ctx, farHeight, -1, farPitch, launch)
     const farAlpha = crossing < 4.8 ? 0 : 1 - (interrupted ? ease(since / 0.65) : 0)
     if (farAlpha) reflection(layer, farX, farY, 0.72 * farAlpha, far)
-    const portrait = ease((h / w - 0.72) * 3.4)
     const follow = portrait * ease((age - 1.38) / 1.12) * (1 - ease((age - 3.44) / 1.85))
     const whale = breach(view, layer, age, level, { portrait, shift: size * follow * 0.176 })
     let lightX, lightY
@@ -1635,7 +1788,7 @@ export function sailing() {
     waterline(c, bx, by, width, face, t, power, pitch, paintBoat)
     if (!final && lightY >= by) drawTarget()
     hint(
-      final ? 'Made it to Ubin. Stay for a swim?' : course + ' / 5  ·  Hold to sail to each light',
+      final ? 'Made it to Ubin. Stay for a swim?' : course + ' / 5  ·  Tap a light or hold to steer',
     )
   })
 }

@@ -4,10 +4,16 @@ import * as T from './vendor/three.module.min.js'
 // float attachments still get the same depth and colour treatment.
 export function lens(renderer, scene, camera, rider, water, shadow) {
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
+  // A complete framebuffer needs the same sample count on both attachments.
+  const gl = renderer.getContext()
+  const supported = (format) => gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES)
+  const colorCounts = supported(hdr ? gl.RGBA16F : gl.RGBA8)
+  const depthCounts = supported(gl.DEPTH_COMPONENT24)
+  const samples = colorCounts.find((n) => n <= 4 && depthCounts.includes(n)) ?? 0
   const film = new T.WebGLRenderTarget(1, 1, {
     type: hdr ? T.HalfFloatType : T.UnsignedByteType,
     depthTexture: new T.DepthTexture(1, 1),
-    samples: 4,
+    samples,
   })
   const reflector = new T.PerspectiveCamera()
   const forward = new T.Vector3()

@@ -144,7 +144,9 @@ function footfall({ w, h, tall, size, ceiling, gap }, bird) {
   const lastRow = clamp((d - 1.85) / 0.19)
   const counter = h * (middle * 0.4 + lastRow * 0.66) + size * 0.04
   const headroom = Math.max(ceiling, counter) + barHeight + 2 * gap
-  const nearEdge = entry ? (tall ? 0.273 : 0.295) : lastRow ? 0.805 : 0.558
+  // Use the front half of the wide lanes before shrinking a walker to
+  // fit below a counter. The portrait painting has deeper paving.
+  const nearEdge = entry ? (tall ? 0.273 : 0.295) : lastRow ? 0.817 : 0.566
   const y = Math.max(ground, Math.min(nearEdge * h, headroom + natural * 0.86))
   // Keep the boss broad even where the last row leaves little vertical
   // space. Its walking pose ducks slightly under the meter instead.
@@ -306,7 +308,9 @@ export function patrol() {
     const cardW = Math.min(w * (tall ? 0.306 : 0.174), 196)
     const cardH = clamp(Math.min(cardW * 0.48, h * (tall ? 0.063 : 0.086)), 36, 72)
     const headerBottom = h <= 580 ? 0.03 * h + 44 : 0.045 * h + 49
-    const cardY = tall ? Math.max(headerBottom + cardH / 2, h * 0.14) : h * 0.095
+    const cardY = tall
+      ? Math.max(headerBottom + cardH / 2, h * 0.14)
+      : Math.max(cardH / 2 + 9, h * 0.081)
     const center = (i) => w / 2 + (i - 1) * (cardW + clamp(w * 0.016, 5, 12))
 
     // The camera moves the whole tabletop. Translate the press back onto it
@@ -347,8 +351,10 @@ export function patrol() {
     if (running && !finished) advance(dt, t, tone, w, h)
     effects = effects.filter((e) => t - e.t < (e.pad ? 0.46 : 0.96))
 
-    const ceiling = (cardY + cardH / 2 + (h < 560 ? 1 : 5) - camera.y) / camera.zoom
-    const gap = clamp(size * 0.004, 1.5, 4)
+    // Include the card's raised edge and full press travel. Reserve the
+    // same clear strip for the meter rim on either side of the track.
+    const ceiling = (cardY + cardH / 2 + 7 - camera.y) / camera.zoom
+    const gap = clamp(size * 0.008, 5.5, 8)
     const stage = { c, w, h, size, tall, t, reduced, ceiling, gap }
     function render(stage, clean) {
       const { c } = stage
@@ -524,15 +530,48 @@ function socket({ c, w, h, size, tall, t, reduced }, p, index, item, money) {
   c.save()
   c.globalAlpha = lit ? 0.5 + pulse * 0.32 : 0.27
   glow(c, x, y, rx * 1.52, ry * 1.65, color)
-  c.globalAlpha = lit ? 1 : 0.68
-  oval(c, x, y, rx, ry, '#110e0bce')
+  c.globalAlpha = lit ? 1 : 0.73
+  // Glazed tile inset with a scalloped brass inlay. Keep the centre
+  // clear for the raised, colour-coded build symbol.
+  c.translate(x, y)
+  const glaze = c.createLinearGradient(-rx * 0.3, -ry, rx * 0.3, ry)
+  glaze.addColorStop(0, '#10191c')
+  glaze.addColorStop(0.24, '#215455')
+  glaze.addColorStop(0.56, '#123238')
+  glaze.addColorStop(1, '#09161c')
+  oval(c, 0, 0, rx, ry, glaze)
+  const metal = c.createLinearGradient(-rx, 0, rx, 0)
+  metal.addColorStop(0, color)
+  metal.addColorStop(0.22, '#fff7d6')
+  metal.addColorStop(0.47, color)
+  metal.addColorStop(0.72, '#916036')
+  metal.addColorStop(1, color)
   c.lineWidth = clamp(size * 0.003, 1.25, 3)
-  c.strokeStyle = color
+  c.strokeStyle = metal
   c.stroke()
+  c.save()
+  c.scale(rx, ry)
+  c.lineWidth = 0.024
+  c.strokeStyle = '#ffda8a95'
+  c.beginPath()
+  for (let i = 0; i < 12; i++) {
+    c.moveTo(0.69, 0)
+    c.bezierCurveTo(0.93, 0.12, 0.93, 0.34, 0.69 * Math.cos(tau / 12), 0.69 * Math.sin(tau / 12))
+    c.rotate(tau / 12)
+  }
+  c.stroke()
+  for (let i = 0; i < 12; i++) {
+    oval(c, 0.83, 0, 0.032, 0.046, '#ffe5a5c4')
+    c.rotate(tau / 12)
+  }
+  c.restore()
   const r = Math.max(6, Math.min(rx, ry) * 0.45)
-  c.translate(x, y - pulse * 1.3)
+  c.translate(0, -pulse * 1.3)
+  box(c, 0, 1.5, r * 2, r * 0.42, '#060d13')
+  box(c, 0, 1.5, r * 0.42, r * 2, '#060d13')
   box(c, 0, 0, r * 2, r * 0.36, color)
   box(c, 0, 0, r * 0.36, r * 2, color)
+  box(c, 0, -r * 0.11, r * 1.84, r * 0.07, '#fffdeb99')
   c.restore()
 }
 
@@ -787,7 +826,7 @@ function stall(stage, pad, money, hud, shake) {
     const badgeY = y - height * 0.085
     const badgeW = font * 3.65
     const badgeH = font * 1.55
-    hud.occupied.push({ x, y: badgeY, w: badgeW, h: badgeH + stage.gap * 3 })
+    hud.occupied.push({ x, y: badgeY, w: badgeW, h: badgeH + stage.gap })
     box(c, x, badgeY, badgeW, badgeH, '#111619', color)
     label(c, pad.level === 2 ? 'Lv 2' : '↑ $4', x, badgeY, font, color)
   }
@@ -983,6 +1022,19 @@ function contactShadow(c, x, y, height, clearance, frame, direction, tilt, turni
   c.restore()
 }
 
+// Project the high points of each atlas pose around its drawing pivot.
+// A forward lean can put the scarf or raised wing above the crown.
+function silhouetteHeight(turning, frame, big, tilt, stretch) {
+  const up = Math.cos(tilt) * stretch
+  const lean = Math.sin(tilt)
+  if (turning) return 0.97 * up + 0.16 * Math.max(0, -lean) + 0.06 * Math.max(0, lean)
+  if (frame === 2) return 0.32 + Math.max(0.63 * up + 0.32 * lean, 0.56 * up - 0.06 * lean)
+  if (frame === 3) return 0.42 + Math.max(0.34 * up + 0.26 * lean, 0.32 * up - 0.39 * lean)
+  if (!frame) return 0.97 * up - (lean < 0 ? 0.34 : 0.15) * lean
+  if (big) return Math.max(0.8 * up - 0.39 * lean, 0.71 * up + 0.23 * lean)
+  return 0.69 * up - (lean < 0 ? 0.4 : 0.19) * lean
+}
+
 function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }, hud) {
   const gait = Math.sin(bird.seed * 1.7)
   // Vary the pause on planted feet and the occasional wing-assisted bound.
@@ -1017,7 +1069,9 @@ function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }
   const crest = turning || !frame ? 0.96 : bird.big ? 0.79 : 0.69
   const available = (y - headroom) / height
   const landing = Math.min(stretch, Math.max(0.67, (available + tilt * 0.21) / (crest * Math.cos(tilt))))
-  const reach = wingbeat ? (wing === 2 ? 0.84 : 0.62) : crest * landing * Math.cos(tilt) - tilt * 0.21
+  const reach = wingbeat
+    ? silhouetteHeight(false, wing, bird.big, tilt, 0.83)
+    : silhouetteHeight(turning, frame, bird.big, tilt, landing)
   const hopHeight = hop * (turning ? 0.09 : bound ? 0.25 : 0)
   const lift = clamp(y - headroom - height * reach, 0, height * (hopHeight + hit * 0.085))
   const feet = y - lift
@@ -1242,34 +1296,6 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
   return best
 }
 
-// The pointer ends at the bird, even when the gap between two walkers
-// forces the track out to one side. Keep the tip clear of the face.
-function pointer(c, marker, x, y) {
-  const below = y > marker.bottom
-  const anchorY = below ? marker.bottom : marker.y
-  const dx = marker.x - x
-  const half = marker.h * 0.42
-  const baseX = clamp(marker.x, x - marker.w / 2 + half, x + marker.w / 2 - half)
-  const baseY = y + Math.sign(anchorY - y) * marker.h * 0.32
-  const tipX = marker.x - clamp(dx * 0.2, -half, half)
-  const angle = Math.atan2(anchorY - baseY, tipX - baseX)
-  const ox = Math.sin(angle) * half
-  const oy = Math.cos(angle) * half
-  c.save()
-  c.beginPath()
-  c.moveTo(baseX - ox, baseY + oy)
-  c.lineTo(baseX + ox, baseY - oy)
-  c.lineTo(tipX, anchorY)
-  c.closePath()
-  c.lineJoin = 'round'
-  c.lineWidth = 2.4
-  c.strokeStyle = '#100c18'
-  c.stroke()
-  c.fillStyle = marker.color
-  c.fill()
-  c.restore()
-}
-
 function healthBar(c, marker, { x, y }) {
   const track = marker.w - 4
   const thickness = marker.h - 4
@@ -1279,11 +1305,9 @@ function healthBar(c, marker, { x, y }) {
   const start = x - track / 2
   const critical = marker.health <= 0.1
   const rim = critical ? '#ffbb77' : '#fff4ccdc'
-  pointer(c, marker, x, y)
   c.save()
   c.shadowColor = '#0a0410'
-  c.shadowBlur = 3 * c.getTransform().a
-  c.shadowOffsetY = c.getTransform().a
+  c.shadowBlur = 1.5 * c.getTransform().a
   box(c, x, y, marker.w, marker.h, '#08091a', rim, 1)
   c.restore()
   if (marker.damage) {
@@ -1307,11 +1331,11 @@ function drawMarkers({ c, w, h, gap, ceiling }, { occupied, markers }, camera) {
       // directly over this crest, attach the meter just under the feet.
       const compact = { ...marker, w: Math.max(18, marker.w * 0.68) }
       const beside = markerSpot(compact, occupied, camera, w, ceiling, floor, gap)
-      if (beside && marker.y - beside.y <= marker.h) {
+      if (beside && marker.y - beside.y <= marker.h / 2 + gap + 0.01) {
         spot = beside
         marker.w = compact.w
       } else {
-        const flipped = { ...marker, y: marker.bottom + marker.h * 1.4 + gap * 2 }
+        const flipped = { ...marker, y: marker.bottom + marker.h + gap * 2 }
         const below = markerSpot(flipped, occupied, camera, w, ceiling, floor, gap)
         if (below && below.y > marker.bottom) spot = below
       }

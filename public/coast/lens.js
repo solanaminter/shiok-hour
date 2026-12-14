@@ -56,7 +56,7 @@ export function lens(renderer, scene, camera, rider, water, shadow) {
         vec3 ring=vec3(0.);
         for(int i=0;i<4;i++){
           vec2 stepUV=vec2(i<2?1.:-1.,mod(float(i),2.)*2.-1.)*texel*.84;
-          ring+=texture2D(frame,st+stepUV*.74).rgb;
+          ring+=texture2D(frame,st+stepUV*.92).rgb;
           float other=texture2D(depth,st+stepUV).r;
           edge=max(edge,smoothstep(.00065,.0026,other-z));
         }
@@ -65,8 +65,8 @@ export function lens(renderer, scene, camera, rider, water, shadow) {
         // turn into single-pixel specks when the bike crosses the bright sea.
         vec3 centre=col/9.;
         float contrast=length(centre-ring*.25);
-        float filterWeight=smoothstep(.12,.54,contrast)*(1.-smoothstep(8.,14.,distanceToLens));
-        col=mix(centre,ring*.25,filterWeight*.36)*(1.-ink*.19)+glow*.024;
+        float filterWeight=smoothstep(.045,.27,contrast)*(1.-smoothstep(9.,18.,distanceToLens));
+        col=mix(centre,ring*.25,filterWeight*.58)*(1.-ink*.19)+glow*.024;
         col*=1.06-.57*dot(p,p);
         // Gentle highlight shoulder keeps detail in the sky and water.
         vec3 highlights=max(col-.62,0.);

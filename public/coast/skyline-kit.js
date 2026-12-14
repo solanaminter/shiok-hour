@@ -247,7 +247,7 @@ export function materials(scene, time) {
     float fissure = smoothstep(.015,.09,abs(seams.r-.55+.07*grit.b));
     float moss = smoothstep(.54,.75,seams.g+.22*grit.g+.23*n.y);
     float dry = smoothstep(.12,.42,world.y+.13*grit.r);
-    base = mix(base,vec3(.26,.35,.12),moss*dry);
+    base = mix(base,vec3(.33,.45,.21),moss*dry*mix(.38,1.,smoothstep(1.,3.,world.y)));
     base *= (.39+grit.r*1.25)*(.53+seams.b)*(.68+.32*fissure);
     vec3 bounce = max(-n.y,0.)*vec3(.2,.18,.29);
     float shade = mix(direct,smoothstep(.22,.42,direct),.24);

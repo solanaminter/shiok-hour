@@ -645,7 +645,10 @@ function seaFoam(light = 'moon') {
   const pixels = foam.getImageData(0, 0, 420, 191)
   const rgba = pixels.data
   for (let i = 0; i < rgba.length; i += 4) {
-    rgba[i + 3] *= Math.sqrt(rgba[i + 1] / 255)
+    const x = (i / 4) % 420
+    const y = Math.floor(i / 4 / 420)
+    const edge = Math.min(x / 95, (419 - x) / 95, y / 37, (190 - y) / 52)
+    rgba[i + 3] *= Math.sqrt(rgba[i + 1] / 255) * ease(edge)
     rgba[i] = red
     rgba[i + 1] = green
     rgba[i + 2] = blue
@@ -664,6 +667,8 @@ function sprayTuft() {
   tuft.drawImage(art.spray, width * 0.2, height * 0.4, width * 0.31, height * 0.6, 0, 0, 144, 144)
   const edge = tuft.createRadialGradient(72, 72, 4, 72, 72, 72)
   edge.addColorStop(0, 'white')
+  edge.addColorStop(0.46, '#ffffff87')
+  edge.addColorStop(0.83, '#ffffff0b')
   edge.addColorStop(1, 'transparent')
   tuft.globalCompositeOperation = 'destination-in'
   tuft.fillStyle = edge
@@ -696,7 +701,9 @@ function splash(c, x, y, width, age, front = true, direction = 0) {
       c.drawImage(tuft, dx - r / 2, dy - r * 0.63, r, r * 1.2)
     }
   }
-  c.globalCompositeOperation = 'lighter'
+  // A bead transmits the colour behind it. Only a small cap catches
+  // the light, even where several flights cross the same patch of foam.
+  c.globalCompositeOperation = 'source-over'
   for (let i = front ? 0 : 1; i < 420; i += 2) {
     const flight = age - seed(i) * 0.12
     const vx = (seed(i + 9) - 0.5) * 1.98 + direction * 0.64
@@ -704,17 +711,45 @@ function splash(c, x, y, width, age, front = true, direction = 0) {
     const lift = 0.26 + seed(i + 17) * 1.38
     const dy = flight * (1.52 * flight - lift)
     if (flight < 0 || dy > 0) continue
-    const radius = 0.0011 + 0.0035 * seed(i + 5) ** 5
-    c.globalAlpha = (0.45 + seed(i + 6) * 0.48) * (1 - ease(age - 0.3))
-    oval(
-      c,
-      dx,
-      dy,
-      radius,
-      radius * (1 + Math.abs(3.04 * flight - lift)),
-      '#ffe9ba',
-      Math.atan2(vx, lift - 3.04 * flight),
-    )
+    const radius = 0.0011 + 0.0032 * seed(i + 5) ** 5
+    const length = radius * (1 + Math.abs(3.04 * flight - lift))
+    const tilt = Math.atan2(vx, lift - 3.04 * flight)
+    const fade = ease(-dy * 85) * (1 - ease(age - 0.3))
+    const glint = seed(i + 6) ** 2
+    c.globalAlpha = fade * (0.24 + 0.65 * glint)
+    oval(c, dx, dy, radius, length, i % 3 ? '#fff0ce' : '#b5e1e4', tilt)
+    if (radius > 0.002) {
+      c.globalAlpha = fade * (0.36 + 0.55 * glint)
+      oval(c, dx - radius * 0.27, dy - radius * 0.43, radius * 0.48, radius * 0.62, '#fffce9', tilt)
+    }
+  }
+  c.restore()
+}
+
+// Broken sheets fold over the silhouette where it meets the surface.
+// Keep the dark undersides between the brighter, wind-torn tips.
+function froth(c, x, y, width, height, t, opacity, light) {
+  if (opacity <= 0) return
+  const foam = seaFoam(light)
+  c.save()
+  c.translate(x, y)
+  for (let i = 0; i < 24; i++) {
+    const u = (i + 0.5) / 24
+    const phase = 5 * t + i * 0.83
+    const dx = width * (u - 0.5 + 0.023 * sin(phase))
+    const dy = height * (0.11 * sin(phase) + 0.08 * seed(i))
+    const w = width * (0.12 + 0.21 * seed(i + 4))
+    const crest = sin(PI * u) ** 0.61
+    const h = height * (0.38 + seed(i + 7)) * (0.57 + 0.23 * cos(phase * 1.6) + 0.29 * crest)
+    const alpha = opacity * crest
+    c.save()
+    c.transform(1, 0, 1.5 * (0.5 - u) + 0.24 * sin(phase), 1, dx, dy)
+    c.globalAlpha = alpha * 0.14
+    oval(c, 0, h * 0.11, w * 0.36, h * 0.15, '#063543')
+    c.globalAlpha = alpha * 0.67
+    c.drawImage(foam, -w / 2, -h * 0.79, w, h)
+    c.drawImage(foam, -w * 0.64, -h * 0.15, w * 1.28, h * 0.33)
+    c.restore()
   }
   c.restore()
 }
@@ -820,6 +855,12 @@ function fanTail() {
   fin.lineTo(0, 640)
   fin.clip()
   fin.drawImage(art.fish, 0, 0, 538, 640)
+  // Choke the pale matte just inside the fin rays before fanning the tail.
+  // The four shifted silhouettes also lift isolated flecks off the edge.
+  fin.globalCompositeOperation = 'destination-in'
+  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    fin.drawImage(art.fish, dx, dy, 538, 640)
+  }
   fin.globalCompositeOperation = 'destination-over'
   fin.translate(391, 537)
   for (const angle of [-0.15, 0.14, -0.32, 0.32, 0.44, 0.55, 0.67]) {
@@ -944,13 +985,20 @@ function landed(view, pose, age, spot) {
   c.translate(x, y)
   paint(c)
   c.restore()
+  if (age < 0.43) {
+    const contact = x + height * (chair ? 0.11 : 0.19) - (surface - y) * sin(pose.rotation)
+    const lift = ease(age * 14) * (1 - ease((age - 0.22) / 0.21))
+    froth(c, contact, surface, height * (chair ? 1.12 : 0.64), height * 0.11, age, lift, 'sunset')
+  }
   // Water running off the catch accelerates and dwindles.
   for (let i = 0; i < 44; i++) {
     const life = fract(age * 1.5 + seed(i))
     const dx = (seed(i + 15) - 0.5) * height * 0.47
     const dy = height * (seed(i + 7) * 0.42 + 0.44 + life * life * 0.6)
     if (dy + y > pose.surface || seed(i + 8) > exp(-age * 0.83)) continue
-    oval(c, x + dx, y + dy, height * 0.002, height * (0.002 + 0.012 * life), '#fffdebb9')
+    const glint = 0.27 + seed(i + 49) * 0.52
+    oval(c, x + dx, y + dy, height * 0.002, height * (0.002 + 0.012 * life),
+      'rgba(255,250,223,' + glint + ')')
   }
   if (chair) {
     chairDrips(c, pose, age)
@@ -1148,7 +1196,7 @@ export function fishing() {
     const X = w * spot
     const Y = h * 0.71
     const cast = clamp(age * 2)
-    const radius = Math.max(10, size * 0.021)
+    const radius = Math.max(10, size * (0.021 + 0.005 * ease(h / w - 0.8)))
     const rotation = 0.16 * sin(t * 3) + (bite ? 0.53 * sin(age * 29) : 0)
     const pulse = bite ? fract((age - 1.85) * 1.67) : age - 0.5
     const pull = bite ? sin(PI * clamp(pulse / 0.58)) : 0
@@ -1223,26 +1271,30 @@ export function fishing() {
       oval(c, 0, 0, size * 0.077, size * 0.023, '#274147')
       oval(c, -size * 0.078, size * 0.009 * sin(age * 21), size * 0.017, size * 0.023, '#274147')
       c.restore()
-      for (let i = 0; i < 3; i++) {
-        const phase = fract((age - 0.5) * (bite ? 1.43 : 0.56) + i / 3)
-        ring(c, X, Y, size * (0.023 + phase * 0.15), (1 - phase) ** 2)
-      }
       splash(c, X, Y, size * 0.177, (age - 0.5) * 1.7)
       if (bite) {
         splash(c, X, Y, size * 0.29, pulse, false)
         splash(c, X, Y, size * 0.19, pulse * 1.13)
-        // A trough under the float breaks the reflected path of the sun.
-        c.save()
-        c.translate(X, Y)
-        c.scale(radius, radius * 0.48)
-        const trough = c.createRadialGradient(0, 0, 0.6, 0, 0, 4.7)
-        trough.addColorStop(0, '#092431cc')
-        trough.addColorStop(0.48, '#0d374568')
-        trough.addColorStop(1, '#123d4400')
-        c.globalAlpha = 0.64 + 0.36 * pull
-        c.fillStyle = trough
-        c.fillRect(-5, -5, 10, 10)
-        c.restore()
+      }
+      // The deeper face of the wave breaks the sun path behind the stem.
+      // Leave the near ripples in sunlight as the float dips through them.
+      c.save()
+      c.translate(X, Y - radius * (0.83 + rebound * 0.47))
+      c.scale(radius, radius * 0.58)
+      const trough = c.createRadialGradient(0, 0, 0.82, 0, 0, 6.6)
+      trough.addColorStop(0, '#12424bea')
+      trough.addColorStop(0.35, '#235d61a3')
+      trough.addColorStop(0.69, '#3675713c')
+      trough.addColorStop(1, '#123d4400')
+      c.globalCompositeOperation = 'multiply'
+      const shadow = 0.58 + 0.37 * ease((age - 1.55) * 3.4) + pull * 0.05
+      c.globalAlpha = ease((age - 0.5) * 5) * shadow
+      c.fillStyle = trough
+      c.fillRect(-7, -7, 14, 14)
+      c.restore()
+      for (let i = 0; i < 3; i++) {
+        const phase = fract((age - 0.5) * (bite ? 1.43 : 0.56) + i / 3)
+        ring(c, X, Y, radius * 1.18 + size * phase * 0.15, (1 - phase) ** 2)
       }
     }
     const lip = cast === 1 && floatCrest(X, Y, radius, t, pull)
@@ -1418,16 +1470,14 @@ function waterline(c, x, y, width, heading, t, power, pitch, paint) {
   c.restore()
 }
 
-function beacon(ctx, height, extension, t) {
+function beacon(ctx, height, t) {
   const light = (0.5 + 0.5 * sin(t * 4.6)) ** 2
-  // Use the short cage against the shoreline. Only extend its rails as
-  // the bow approaches, keeping the drum and glass at their natural scale.
   const buoy = art.lightBuoy
   const width = height * buoy.width / buoy.height
   ctx.save()
   ctx.translate(0, height * 0.047)
   ctx.rotate(0.038 * sin(t * 2.9))
-  const y = -height * 0.897 - extension
+  const y = -height * 0.897
   const shade = ctx.createRadialGradient(0, y, 0, 0, y, height * 0.64)
   shade.addColorStop(0, '#111629ed')
   shade.addColorStop(0.36, '#1116299e')
@@ -1436,24 +1486,18 @@ function beacon(ctx, height, extension, t) {
   glow(ctx, 0, y, height * 1.19, '#ff5709', 0.13 + 0.18 * light)
   glow(ctx, 0, y, height * 0.43, '#ff8e12', 0.49 + 0.39 * light)
   ctx.save()
-  ctx.translate(-width / 2, -height - extension)
+  ctx.translate(-width / 2, -height)
   ctx.scale(width / buoy.width, height / buoy.height)
-  const band = buoy.height * 0.24
-  const rail = buoy.height * 0.4
-  const post = rail + buoy.height * extension / height
-  ctx.drawImage(buoy, 0, 0, buoy.width, band, 0, 0, buoy.width, band)
-  ctx.drawImage(buoy, 0, band, buoy.width, rail, 0, band - 1, buoy.width, post + 2)
-  const base = buoy.height - band - rail
-  ctx.drawImage(buoy, 0, band + rail, buoy.width, base, 0, band + post, buoy.width, base)
+  ctx.drawImage(buoy, 0, 0)
   // Keep the ironwork legible over the moon path at phone sizes.
   ctx.strokeStyle = '#201523e6'
   ctx.lineWidth = Math.max(9, 1.35 * buoy.height / height)
   ctx.beginPath()
   for (const x of [55, 108, 141, 196]) {
     ctx.moveTo(x, 131)
-    ctx.lineTo(x, band + post)
+    ctx.lineTo(x, 320)
   }
-  for (const y of [131, band + post * 0.54, band + post]) {
+  for (const y of [131, 227, 320]) {
     ctx.moveTo(52, y)
     ctx.lineTo(199, y)
   }
@@ -1561,8 +1605,8 @@ function peelingWater(c, span, age, rise, project) {
   c.restore()
 }
 
-// The pectoral fin hits first. The chin drives a broad fan of spray
-// forward before the smaller, later plume from the tail catches up.
+// The front of the wave throws spray outwards. Stagger and feather
+// the inner jets where the spray passes in front of the flipper.
 function surge(c, x, y, span, age, side) {
   if (age <= 0 || age >= 1.76) return
   const foam = seaFoam()
@@ -1576,18 +1620,19 @@ function surge(c, x, y, span, age, side) {
     const n = i + side * 63
     const f = (age - 0.18 * seed(n + 2)) / (0.83 + 0.75 * seed(n + 11))
     if (f <= 0 || f >= 1) continue
-    const lift = sin(PI * f ** 0.65)
+    const lift = sin(PI * f ** 0.56)
     const u = i / 18
     const height = (0.17 + 0.55 * seed(n) ** 2) * (1 - 0.42 * u) * lift
     const width = (0.085 + seed(n + 1) * 0.24) * (0.83 + f)
-    const dx = (u - 0.4) * (0.21 + f * 0.56)
+    const dx = (u - 0.4) * (0.21 + f * 0.56) + (seed(n + 5) - 0.5) * 0.13
     const dy = 0.027 * (seed(n + 3) - 0.28)
+    const opacity = lift * (0.21 + 0.79 * ease(u * 3.9))
     c.save()
-    c.transform(1, 0, -0.1 - u * 0.92, 1, dx, dy)
-    c.globalAlpha = lift * 0.39
+    c.transform(1, 0, -0.36 - u * 0.86, 1, dx, dy)
+    c.globalAlpha = opacity * 0.33
     c.drawImage(foam, -width * 0.63, -height, width * 1.3, height * 1.07)
     c.globalCompositeOperation = 'screen'
-    c.globalAlpha = 0.57 * lift
+    c.globalAlpha = 0.52 * opacity
     c.drawImage(tuft, -width * 0.64, -height * 1.14, width * 1.43, height * 1.44)
     c.restore()
   }
@@ -1598,7 +1643,7 @@ function landingSwell(c, x, y, span, age) {
   if (age <= 0 || age >= 2.38) return
   // An advancing crest curls around the impact crater. The shaded
   // leading face gives way to broken lace as the wave flattens out.
-  const spread = Math.sqrt(age)
+  const spread = Math.sqrt(age + 0.11)
   const strength = ease(age * 4) * (1 - ease((age - 0.42) / 1.96))
   const foam = seaFoam()
   c.save()
@@ -1607,7 +1652,7 @@ function landingSwell(c, x, y, span, age) {
   for (let i = 0; i < 64; i++) {
     const u = (i / 63) * 2 - 1
     const dx = (u * 0.96 - 0.14) * spread
-    const dy = 0.187 * (1 - u * u) * spread + 0.013 * sin(21 * u + age * 5) +
+    const dy = 0.225 * (1 - u * u) * spread + 0.013 * sin(21 * u + age * 5) +
       0.026 * (seed(i + 3) - 0.5)
     const width = 0.09 + 0.19 * seed(i)
     const height = (0.048 + 0.088 * seed(i + 4)) * strength * (1 - u * 0.42)
@@ -1665,7 +1710,10 @@ function breach(view, layer, age, level, track) {
   const launch = -track.portrait * size * 0.207
   const center = w * 0.5 + track.shift
   const x = center + span * (0.53 - 1.06 * u) + launch * (1 - ease(u * 2))
-  const y = level + span * (0.555 - 0.885 * rise)
+  // Accelerate into the landing, then slow the descent as the broad
+  // belly meets resistance. Keep the high point of the arc unchanged.
+  const plunge = ease((age - 1.79) / 0.55) * (1 - ease((age - 2.315) / 0.54))
+  const y = level + span * (0.555 - 0.885 * rise + 0.115 * plunge)
   const angle = 0.92 - u * 1.52
   const scale = 1 - 0.13 * sin(u * PI)
   const sweep = (a, b) => {
@@ -1703,14 +1751,29 @@ function breach(view, layer, age, level, track) {
   })
   const takeoff = center + span * 0.42 + launch
   const landing = center - span * 0.42
-  const impact = age - 2.16
+  // The flukes skim the water first, followed by the far fin, then
+  // the belly. Follow the point of entry up the tail as it disappears.
+  const flukes = age - 1.97
+  const fin = age - 2.07
+  const impact = age - 2.31
+  const [tailX] = project(0.87 - 0.27 * ease(flukes / 0.64), 0.63)
+  const [finX] = project(0.36, 0.74)
+  const tailWake = center + span * 0.17
   churn(layer, takeoff, level, span, age - 0.1)
+  churn(layer, tailWake, level, span * 0.56, flukes)
   churn(layer, landing, level, span, impact)
-  landingSwell(layer, landing, level, span, impact)
+  landingSwell(layer, landing, level, span, impact + 0.055)
   return (c) => {
     c.save()
     c.beginPath()
-    c.rect(0, 0, w, level)
+    c.moveTo(0, 0)
+    c.lineTo(w, 0)
+    c.lineTo(w, level)
+    for (let i = 64; i >= -64; i--) {
+      const chop = sin(i * 0.51 - age * 8) + 0.43 * sin(i * 2.4 + age * 13)
+      c.lineTo(x + i * span * 0.01, level + 0.006 * span * chop)
+    }
+    c.lineTo(0, level)
     c.clip()
     peelingWater(c, span, age, rise, project)
     paint(c)
@@ -1731,10 +1794,19 @@ function breach(view, layer, age, level, track) {
     }
     c.restore()
     splash(c, takeoff, level, span * 0.85, (age - 0.08) * 0.69)
+    froth(c, takeoff, level, span * 0.68, span * 0.095, age,
+      ease(age * 5) * (1 - ease((age - 0.75) * 1.8)))
+    froth(c, tailX * span, level, span * 0.4, span * 0.085, age,
+      ease(flukes * 9) * (1 - ease((flukes - 0.4) * 2)))
+    froth(c, finX * span, level, span * 0.34, span * 0.068, age,
+      ease(fin * 9) * (1 - ease(fin * 2)))
+    froth(c, landing, level, span * 1.04, span * 0.087, age,
+      ease((impact + 0.045) * 9) * (1 - ease(impact)))
+    surge(c, tailWake, level, span * 0.38, flukes, 1)
     surge(c, landing - span * 0.19, level, span, impact, -1)
-    surge(c, landing + span * 0.29, level, span * 0.62, impact - 0.37, 1)
+    surge(c, landing + span * 0.29, level, span * 0.62, impact - 0.16, 1)
     splash(c, landing - span * 0.16, level, span * 1.17, impact * 0.79, false, -1)
-    splash(c, landing + span * 0.24, level, span * 0.73, (impact - 0.37) * 0.87, true, 1)
+    splash(c, landing + span * 0.24, level, span * 0.73, (impact - 0.16) * 0.87, true, 1)
   }
 }
 
@@ -1836,20 +1908,18 @@ export function sailing() {
     const follow = portrait * ease((age - 1.38) / 1.12) * (1 - ease((age - 3.44) / 1.85))
     const whale = breach(view, layer, age, level, { portrait, shift: size * follow * 0.176 })
     let lightX, lightY
-    let extension = 0
-    const paintLight = (ctx) => beacon(ctx, lightHeight, extension, t)
+    const paintLight = (ctx) => beacon(ctx, lightHeight, t)
     reflection(layer, bx, by, 0.79, paintBoat)
     if (!final) {
       lightX = markers[course][0] * w
       lightY = markers[course][1] * h + sin(t * 3) * size * 0.006
-      // Give the buoy the near side of the hull when sailing alongside.
-      // Its paint and reflection move together, independent of hit testing.
+      // The bow wave pushes the drum out and towards the camera. Keep
+      // the entire cage within tapping distance and below the cabin roof.
       const alongside = ease((width * 0.68 - Math.abs(lightX - bx)) / (size * 0.09))
-      const near = ease(1 - Math.abs(lightY - by) / (size * 0.087))
-      const roof = height * 1.04 + Math.min(0, lightY - by)
-      extension = alongside * near * Math.max(0, roof - lightHeight * 0.85)
+      const near = alongside * ease(1 - Math.abs(lightY - by) / (size * 0.12))
+      lightX += clamp((lightX - bx) * 0.34, -size * 0.026, size * 0.026) * near
       const foreground = (1 - portrait) * ease((0.73 - markers[course][1]) / 0.06)
-      lightY += size * mix(0.031 * foreground, 0.047, alongside * near)
+      lightY += size * mix(0.031 * foreground, 0.047, near)
       reflection(layer, lightX, lightY, 0.82, paintLight)
     }
     wakeTrail(layer, view, wake)
@@ -1887,6 +1957,7 @@ export function sailing() {
       c.restore()
       paintLight(c)
       c.restore()
+      froth(c, lightX, lightY, lightHeight * 0.89, lightHeight * 0.085, t, 0.58)
       ring(
         c,
         lightX,

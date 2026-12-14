@@ -16,12 +16,12 @@ const skull = [
 ]
 function contours(x, y) {
   const u = abs(x)
-  const nose = 6 * bell(x, 9) * bell(y + 1, 27) + 11 * bell(x, 10) * bell(y + 19, 9)
-    + 4 * bell(u - 8, 6) * bell(y + 22, 6)
-  const brow = 4 * bell(u - 30, 23) * bell(y - 22, 8)
-  const socket = 3 * bell(u - 31, 18) * bell(y - 7, 11)
-  const cheek = 6 * bell(u - 39, 19) * bell(y + 12, 17)
-  const mouth = 4 * bell(x, 23) * bell(y + 41, 14) + 3 * bell(x, 18) * bell(y + 71, 9)
+  const nose = 6 * bell(x, 11) * bell(y + 1, 29) + 10 * bell(x, 12) * bell(y + 19, 10)
+    + 2 * bell(u - 8, 8) * bell(y + 22, 7)
+  const brow = 2.8 * bell(u - 30, 26) * bell(y - 23, 12)
+  const socket = 2 * bell(u - 31, 21) * bell(y - 7, 12)
+  const cheek = 5 * bell(u - 39, 24) * bell(y + 14, 21)
+  const mouth = 4 * bell(x, 26) * bell(y + 41, 17) + 2 * bell(x, 21) * bell(y + 71, 12)
   return nose + brow - socket + cheek + mouth
 }
 
@@ -34,7 +34,7 @@ function face(x, y) {
 function complexion(head) {
   const portrait = new Surface()
   // Concentrate more samples across the face than the hair-covered occiput.
-  portrait.grid(skin, 60, 48, (u, t) => {
+  portrait.grid(skin, 72, 60, (u, t) => {
     const y = t * 220 - 90
     const chin = y + 8.5 * (1 - t * 17) * (1 - smooth(y, -90, -59))
     const [radius, front, back] = profile(skull, t)
@@ -46,10 +46,10 @@ function complexion(head) {
       return [Math.sign(a) * width * cos(phi), chin, (front + back + (back - front) * sin(phi)) / 2]
     }
     const uEye = abs(x) - 31
-    const k = 1 - 0.17 * bell(uEye, 21) * bell(y - 8, 10) - 0.21 * bell(x, 16) * bell(y + 28, 5)
-      - 0.14 * bell(x, 27) * bell(y + 51, 5) - 0.4 * smooth(y, 50, 88)
-    const blush = bell(abs(x) - 44, 20) * bell(y + 15, 11)
-    const tint = 0xed0000 + Math.round(172 - 27 * blush) * 256 + Math.round(131 - 4 * blush)
+    const k = 1 - 0.12 * bell(uEye, 23) * bell(y - 14, 14) - 0.12 * bell(x, 15) * bell(y + 27, 6)
+      - 0.09 * bell(x, 24) * bell(y + 51, 8) - 0.4 * smooth(y, 50, 88)
+    const blush = bell(abs(x) - 42, 23) * bell(y + 16, 15)
+    const tint = 0xed0000 + Math.round(172 - 25 * blush) * 256 + Math.round(131 - 4 * blush)
     return [x, chin, face(x, y), k, tint]
   }, true)
   for (const s of sides) {
@@ -58,9 +58,10 @@ function complexion(head) {
       return [x, y, face(x, y) - 0.6]
     })
     portrait.grid('#372121', 20, 3, (u, v) => {
-      const x = s * (13 + 40 * u)
-      const y = 26 + 5.4 * sin(u * 2.86) - u + v * (1 + 3.4 * sin(PI * u + 0.6))
-      return [x, y, face(x, y) - 1.5, 1.5 - 0.9 * u]
+      const arch = sin(PI * u)
+      const x = s * (14 + 40 * u - sin(PI * v) * (1 - u) ** 8)
+      const y = 27 + 5.2 * arch - u + v * (3.2 * (1 - u) + 3.6 * arch)
+      return [x, y, face(x, y) - 1.5, 1.4 - 0.6 * u]
     })
     portrait.bead('#c57c59', s * 73, -4, -4, 11, 29, 16, 14)
     portrait.bead('#8f4d3e', s * 80, -4, -4, 6, 18, 9)
@@ -74,59 +75,80 @@ function complexion(head) {
   }
   // Cupid's bow, soft lower lip and the crease lifting at the corners.
   for (const s of sides) {
-    portrait.grid(s > 0 ? '#b85248' : '#e77d6a', 24, 5, (u, v) => {
-      const x = (u - 0.5) * 49
+    portrait.grid(s > 0 ? '#aa433f' : '#e47262', 24, 5, (u, v) => {
+      const x = (u - 0.5) * 51
       const edge = sin(u * PI)
-      const fullness = s > 0 ? 2 + 1.4 * bell(abs(x) - 7, 4.5) : 4.8
-      const y = -33 - 7 * edge + s * fullness * v * edge
-      return [x, y, face(x, y) - 1.2 - (2.7 - 2 * v ** 2) * edge, v === 0 ? 0.26 : 1]
+      const fullness = s > 0 ? 2.8 + 1.4 * bell(abs(x) - 7, 4.5) : 5.7
+      const y = -32 - 8 * edge + s * fullness * v * edge
+      return [x, y, face(x, y) - 1.2 - (2.7 - 2 * v ** 2) * edge, 0.18 + 0.82 * smooth(v, 0, 0.45)]
     })
   }
-  portrait.finish(head, 'Portrait', 0.75, 0, 0)
+  portrait.finish(head, 'Portrait', 0.88, 0, 0)
 }
 
 function eyes(head) {
   const eye = new Surface()
+  const inner = 12, span = 41, lower = -8, upper = 11
+  const line = (u) => 4.5 + 2.6 * u
+  const arch = (u) => sin(PI * u) ** 0.76
   for (const s of sides) {
-    const lid = (u, v) => {
-      const x = 13 + u * 38
-      const y = 4.6 + u * 2 + sin(PI * u) ** 0.76 * v
-      return [s * x, y, face(x, y) - 1.3 - sin(PI * u) * (5 - 0.035 * v * v)]
+    const lid = (u, height) => {
+      const x = inner + u * span
+      const y = line(u) + arch(u) * height
+      return [s * x, y, face(x, y) - 1.4 - sin(PI * u) * (5 - 0.03 * height ** 2)]
     }
-    eye.grid('#fff9e9', 16, 7, (u, v) => [...lid(u, blend(-6.9, 10.1, v)), 1 - v * 0.21])
-    // Fit the iris to the curved white of the eye, cropped at both lids.
-    eye.grid('#28141a', 24, 5, (u, v, i, j) => {
-      const r = [0, 4, 4.9, 8, 8.7, 9.5][j]
-      const x = 30.8 + r * cos(u * TAU)
-      const f = (x - 13) / 38
-      const y = (2.4 + r * sin(u * TAU) - f * 2) / sin(PI * f) ** 0.76
-      const [px, py, pz] = lid(f, Math.max(-6.9, Math.min(10.1, y)))
-      const amber = y < 1 ? '#ae622e' : '#64332a'
-      return [px, py, pz - 0.6, 1, j === 2 || j === 3 ? amber : null]
+    eye.grid('#fff6e6', 24, 8, (u, v) => [
+      ...lid(u, blend(lower, upper, v)), 1 - 0.33 * v ** 3,
+    ])
+    // Keep the dark limbal ring and the pupil legible when the entire eye
+    // spans just five pixels. Warm reflected light gathers below the pupil.
+    const radii = [0, 5.8, 6.7, 9.6, 10.4, 11.9]
+    eye.grid('#1d1018', 32, radii.length - 1, (u, v, i, j) => {
+      const radius = radii[j]
+      const x = 32 + radius * cos(u * TAU)
+      const f = (x - inner) / span
+      const y = 7.1 + radius * sin(u * TAU)
+      const height = (y - line(f)) / arch(f)
+      const [px, py, pz] = lid(f, Math.max(lower, Math.min(upper, height)))
+      const iris = j === 2 || j === 3
+      const light = smooth(6 - y, 0, 9)
+      const amber = 0x502427 + Math.round(light * 90) * 65536 + Math.round(light * 52) * 256
+      return [px, py, pz - 0.65, 1, iris ? amber : null]
     }, true)
-    eye.grid('#271517', 22, 3, (u, v) => {
-      const [x, y, z] = lid(u, 9.9)
-      return [x + s * u ** 6 * 5, y + v * (0.7 + 3.1 * sin(PI * u)) + 3 * u ** 6, z - v * 0.7]
+    // Follow the lid to the outer corner, then flick the lash outwards.
+    eye.grid('#21121a', 24, 3, (u, v) => {
+      const [x, y, z] = lid(u, upper)
+      const wing = v * u ** 9
+      const tip = x + s * 5 * wing
+      const top = y + (v - 0.24) * (0.4 + 5.4 * arch(u)) + 4 * wing
+      return [tip, top, z - 1 + face(tip, top) - face(x, y)]
     })
-    eye.grid('#955540', 21, 2, (u, v) => {
-      const [x, y] = lid(u, 15.2)
-      return [x, y + v, face(x, y + v) - 0.8]
+    eye.grid('#7e3f35', 24, 2, (u, v) => {
+      const [x, y, z] = lid(u, lower)
+      return [x, y - v * 1.4 * arch(u), z - 0.4]
     })
-    const [x, y, z] = lid(0.47 + s * 0.092, 5)
-    eye.bead('#fffce7', x, y, z - 1.3, 2, 2, 1.5, 8)
-    const [x2, y2, z2] = lid(0.47 - s * 0.102, -3)
-    eye.bead('#ffe2a1', x2, y2, z2 - 0.9, 1, 1, 1, 6)
+    eye.grid('#a55b47', 24, 2, (u, v) => {
+      const x = s * (inner + u * span)
+      const y = line(u) + arch(u) * (19 + 1.2 * v)
+      return [x, y, face(x, y) - 0.9]
+    })
+    const [x, y, z] = lid(0.49 + s * 0.103, 5.2)
+    eye.bead('#fffce7', x, y, z - 1.5, 2.35, 2.35, 1.5, 10)
+    const [x2, y2, z2] = lid(0.49 - s * 0.122, -4)
+    eye.bead('#ffda8c', x2, y2, z2 - 1.2, 1, 1, 1, 6)
   }
-  const wink = deform(eye.finish(head, 'Eyes and lashes', 0.46))
+  // Matte paint keeps direct sun from washing out the pupils and catchlights.
+  const open = eye.finish(head, 'Eyes and lashes', 0.92, 0, 0)
+  const wink = deform(open)
   const closed = new Surface()
   for (const s of sides) {
-    closed.grid('#38202a', 16, 2, (u, v) => {
-      const x = s * (13 + u * 38)
-      const y = 5 - 3 * sin(PI * u) + v * 2.3
+    closed.grid('#301922', 24, 2, (u, v) => {
+      const x = s * (inner + u * (span + 4))
+      const y = line(u) - 4 * sin(PI * u) + v * (1 + 2.7 * arch(u))
       return [x, y, face(x, y) - 1.4]
     })
   }
-  const lash = closed.finish(head, 'Closed lids')
+  const lash = closed.finish(head, 'Closed lids', 0.92, 0, 0)
   lash.visible = false
   let previous = 0
   return (t) => {
@@ -134,7 +156,12 @@ function eyes(head) {
     if (!previous && blink < 0.001) return
     previous = blink < 0.001 ? 0 : blink
     lash.visible = previous > 0.78
-    wink((x, y, z, p, i) => p.setXYZ(i, x, blend(y, 4, previous), z + previous * 2.7))
+    open.visible = !lash.visible
+    if (!open.visible) return
+    wink((x, y, z, p, i) => {
+      const u = (abs(x) - inner) / span
+      p.setXYZ(i, x, blend(y, line(u) - 2.5 * sin(PI * u), previous), z + previous * 1.8)
+    })
   }
 }
 
@@ -150,34 +177,36 @@ function hairstyle(head) {
   }
   cap.grid(hair, 72, 16, (u, v) => groom(TAU * u, v, v === 0 ? -16 : 1), true)
   for (let i = 0; i < 51; i++) {
-    const a = TAU * i / 51
+    const a = TAU * (i + 0.23 * sin(i * 3.7)) / 51
     cap.grid(locks[i % locks.length], 2, 12, (u, t) => {
-      const b = a + (u - 0.5) * (0.065 + 0.04 * cos(i * 4)) + t * (1.15 * sin(a) + 0.3)
-      return groom(b, t * 0.94, -15 + (17 + 2 * sin(PI * u)) * smooth(t, 0, 0.1))
+      const sweep = t * (1.15 * sin(a) + 0.3) + 0.09 * sin(5 * t + 2 * a) * sin(PI * t)
+      const b = a + (u - 0.5) * (0.065 + 0.04 * cos(i * 4)) + sweep
+      return groom(b, t * 0.94, -15 + (17 + 1.5 * sin(PI * u)) * smooth(t, 0, 0.1))
     })
   }
   for (const s of sides) {
     // Short, asymmetrical fringe, swept out of the eyes.
     for (let i = 0; i < 6; i++) {
-      const x = i * 8
-      cap.tube(locks[i % 5], [[-10 + s * x, 93, -43, 6],
-        [-9 + s * (x + 7), 79, -73 + x * 0.31, 11],
-        [-6 + s * (x + 17), 63, -87 + x * 0.44, 9],
-        [s * (x + 26), 52 + 4 * s, -88 + x * 0.54, 6],
-        [s * (x + 35), 37 + 7 * sin(i) + 4 * s, -86 + x * 0.82, 0.35]], null, 12, 7)
+      const x = i * 8, curl = sin(i * 2.7 + s)
+      const tip = 41 + 6 * sin(i * 1.7) + 4 * s
+      cap.tube(locks[i % 5], [[-10 + s * x, 97, -43, 6],
+        [-9 + s * (x + 7), 82, -72 + x * 0.31, 11],
+        [-6 + s * (x + 15 + 2 * curl), 65, -87 + x * 0.44, 9 + 1.6 * curl],
+        [s * (x + 26), tip + 12, -88 + x * 0.54, 5.5],
+        [s * (x + 34 + 4 * curl), tip, -86 + x * 0.82, 0.2]], null, 17, 8)
     }
     for (let i = 0; i < 9; i++) {
       const x = 59 + i * 2.2, z = -54 + i * 4.3, f = sin(i * 4 + s)
       cap.tube(locks[i % 5], [[53 * s, 74, z - 6, 2], [(x + 2) * s, 47, z - 1, 4],
-        [(x + 7) * s, 19, z + f * 7, 3.6], [(x + 6 + f * 4) * s, -8, z + 5, 2],
-        [(x + 13) * s, -27 - 13 * f, z + 15, 1],
-        [(x + 19 + f * 10) * s, -35 - 16 * f, z + 48 + i, 0.12]], null, 11, 5)
+        [(x + 7) * s, 19, z + f * 6, 3.4], [(x + 6 + f * 4) * s, -8, z + 3, 2],
+        [(x + 13) * s, -27 - 13 * f, z + 18, 1],
+        [(x + 19 + f * 10) * s, -35 - 16 * f, z + 48 + i, 0.12]], null, 21, 5)
     }
   }
   cap.bead(hair, 0, 67, 86, 49, 47, 43, 14)
   cap.bead('#a6201b', 0, 72, 115, 36, 36, 21, 14)
   cap.bead('#e33121', 0, 77, 121, 37, 34, 13, 16)
-  cap.finish(head, 'Swept hair and temple wisps', 0.48)
+  cap.finish(head, 'Swept hair and temple wisps', 0.64, 0, 0)
 
   const tail = new Surface()
   // A dense core plus tapered, individually combed clumps. Z is arc distance.

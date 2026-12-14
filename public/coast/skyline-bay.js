@@ -261,27 +261,26 @@ function museum(build, walls, foliage, at) {
   for (let i = 0; i < 10; i++) {
     const angle = (tau * i) / 10
     const height = 5.4 + 2.7 * Math.cos(angle + 0.6) ** 2
-    for (let j = 0; j < 14; j++) {
-      const a = angle + (j - 7) * 0.044,
-        b = a + 0.044
-      const petal = (u, t) => {
-        const curve = Math.cos((u - angle) * 4.8)
-        return point(
-          u,
-          1.7 + t * (4.45 + 0.96 * curve),
-          2.7 + t * t * (height - 2.7) + curve * 0.81 * t,
-        )
-      }
-      for (let k = 0; k < 12; k++) {
-        const v = k / 12,
-          u = (k + 1) / 12
-        build.skin.quad(petal(a, v), petal(b, v), petal(b, u), petal(a, u), ivory)
-      }
+    const bearing = (fraction) => angle + (fraction - 0.5) * 0.616
+    const petal = (fraction, t) => {
+      const u = bearing(fraction)
+      const curve = Math.cos((u - angle) * 4.8)
+      return point(
+        u,
+        1.7 + t * (4.45 + 0.96 * curve),
+        2.7 + t * t * (height - 2.7) + curve * 0.81 * t,
+      )
+    }
+    const segments = 24
+    build.skin.curved(segments, 18, petal, ivory)
+    for (let j = 0; j < segments; j++) {
+      const a = j / segments
+      const b = (j + 1) / segments
       build.skin.quad(
         petal(b, 1),
         petal(a, 1),
-        point(a, 4.2, height - 0.82),
-        point(b, 4.2, height - 0.82),
+        point(bearing(a), 4.2, height - 0.82),
+        point(bearing(b), 4.2, height - 0.82),
         pearl,
       )
       build.link(ivory, petal(a, 1), petal(b, 1), 0.073, 'wire')

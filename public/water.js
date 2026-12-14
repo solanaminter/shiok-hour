@@ -1,92 +1,891 @@
-import { art, birds, clamp, cover, mix, oval, sparks, sprite, tau } from './canvas.js'
+import { art, clamp, fit, mix, oval, sprite, tau } from './canvas.js'
+
+const { sin, cos, exp, PI } = Math
+const fract = (x) => x - Math.floor(x)
+const seed = (i) => fract(sin(i * 41.279 + 1) * 43971.7)
+const ease = (n) => clamp(n) ** 2 * (3 - 2 * clamp(n))
+
+// All plates use top-left coordinates. The water pass takes a second, transparent
+// reflection plate. On glass the same texture slot carries the finger's wipe mask.
+const vertex = `#version 300 es
+out vec2 uv;
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 2. : 0., gl_VertexID == 2 ? 2. : 0.);
+  uv = vec2(p.x, 1. - p.y);
+  gl_Position = vec4(p * 2. - 1., 0., 1.);
+}`
+
+const film = `#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 frag;
+uniform sampler2D plate, layer, grain;
+uniform vec2 size;
+uniform vec4 rect;
+uniform float time;
+vec2 project(vec2 p) {
+  return (p * size - rect.xy) / rect.zw;
+}
+vec3 noise(vec2 p) {
+  return textureLod(grain, p / 256., 0.).rgb - .5;
+}
+void expose(vec3 rgb) {
+  vec2 d = uv - .5;
+  float dust = noise(gl_FragCoord.xy + fract(time) * 256.).x;
+  frag = vec4(rgb * (1.04 - .48 * dot(d,d)) + dust * .025, 1.);
+}`
+
+const water =
+  film +
+  `
+uniform float night,focus;
+uniform vec4 impact; // screen position, age (seconds), strength
+void main() {
+  vec2 p = project(uv);
+  // Keep jetty piles and kelong pilings stationary.
+  float edge = mix(.505 + .138 * pow(max(0., 1. - p.x * 2.25), 1.4), .56, night);
+  float depth = smoothstep(edge, 1., p.y);
+  vec2 pos = (p - vec2(.5,edge)) * vec2(1.79,1.);
+  vec2 offset = vec2(0.);
+  vec3 light = vec3(0.);
+  float shade = 1.;
+  if (pos.y > 0.) {
+    // Project ripples onto the surface. Two swells cross in opposite
+    // directions, carrying smaller ripples and breaking up the reflections.
+    vec2 plane = vec2(pos.x, -1.45) / (pos.y + .16);
+    vec2 a = noise(plane * vec2(3.,5.) + time * vec2(.9,-1.2)).xy;
+    vec2 b = noise(plane * vec2(6.,11.) + time * vec2(-1.3,-2.) + a * .7).yz;
+    vec2 fine = noise(plane * vec2(16.,26.) + time * vec2(1.4,-3.) + a + b).xy;
+    vec2 slope = a + .62*b + .24*fine;
+    float fade = smoothstep(0.,.12,pos.y);
+    offset = slope * vec2(.012,.022) * (.18 + depth) * fade;
+    shade += (slope.x * .12 + fine.y * .14) * fade;
+    float glint = smoothstep(.34,.61,slope.y + fine.x*.43);
+    float path = exp(-abs(pos.x) * 10.);
+    light = mix(vec3(1.,.84,.54),vec3(.72,.81,1.),night)
+          * glint * (.17 + .94*path) * fade;
+    if (impact.w > 0.) {
+      vec2 delta = (uv * size - impact.xy) / min(size.x,size.y);
+      delta.y *= 4.;
+      float radius = length(delta);
+      float phase = radius - impact.z * .23;
+      float swell = exp(-abs(phase)*22.) * impact.w;
+      float wave = sin(phase * 175. + fine.x) * swell;
+      offset += delta / max(.001,radius) * wave * .015;
+      light += vec3(.64,.87,1.) * max(wave,0.) * .56;
+    }
+  }
+  float defocus = focus*(1. + smoothstep(.0,.42,abs(p.y-.71)));
+  vec3 rgb = textureLod(plate, p + offset, defocus).rgb * shade;
+  vec2 reflection = uv + (offset * 1.35 + noise(vec2(p.x*100.,p.y*350.-time*5.)).xy
+                    * vec2(.006,.022)) * rect.zw / size;
+  vec4 object = texture(layer,reflection);
+  rgb = rgb * (1. - object.a) + object.rgb + light;
+  expose(rgb);
+}`
+
+const glass =
+  film +
+  `
+uniform sampler2D bus;
+uniform vec4 traffic;
+vec3 street(vec2 st, float blur) {
+  vec3 scene = textureLod(plate,project(st),blur).rgb;
+  vec2 q = (st*size - traffic.xy) / traffic.zw;
+  if (q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1.4) {
+    bool reflected = q.y > 1.;
+    if (reflected) {
+      q.y = 2. - q.y;
+      q.x += noise(st*vec2(40.,200.)).x*.018;
+    }
+    vec4 vehicle = textureLod(bus,q,blur + .65);
+    float opacity = reflected ? .42 : 1.;
+    scene = mix(scene, vehicle.rgb, vehicle.a * opacity);
+  }
+  return scene;
+}
+
+// A spherical cap with a slightly non-circular contact line. xy are projected
+// surface normals, z the meniscus and w the area cleared by running drops.
+vec4 beads(vec2 point, float speed) {
+  vec2 cell = floor(point);
+  float f = textureLod(grain,(vec2(cell.x,0.)+.5)/256.,0.).r;
+  float clock = time * speed * (.13 + f*f);
+  point.y += f*9. - clock + .24*sin(4.*clock + f*25.);
+  vec3 rnd = textureLod(grain, (floor(point)+.5)/256.,0.).rgb;
+  vec2 q = fract(point) - .5;
+  q.x += (rnd.x - .5)*.49 + .047*sin(point.y * 9. + rnd.z*53.);
+  q.y += (rnd.y - .5)*.32;
+  float r = .032 + .175 * rnd.z*rnd.z;
+  q.y *= .97 - .19*speed;
+  q /= r;
+  float wet = 1.-smoothstep(.74,1.,length(q));
+  float trail = (1.-smoothstep(.02,.58,abs(q.x))) * smoothstep(0.,.19,-r*q.y) * speed;
+  return vec4(q * wet, wet, trail);
+}
+void main() {
+  vec2 point = uv * size / min(size.x,size.y);
+  vec2 grainUV = point * 100.;
+  vec3 rough = noise(grainUV);
+  float wipe = texture(layer,uv + rough.xy*.003).a;
+  vec4 drop = beads(point*vec2(19.,12.),.86);
+  vec4 small = beads(point*vec2(39.,31.) + 3.,.036);
+  vec4 mist = beads(point*vec2(98.,79.),0.);
+  vec4 film = drop + small*.78 + mist*.51;
+  vec2 lens = film.xy;
+  float clear = clamp(film.z + film.w*.58,0.,1.);
+  // Moisture scatters streetlight. A fingertip and rivulets remove different
+  // thicknesses of mist, leaving the beads on the outer pane intact.
+  float fog = (1.-wipe) * (1.-clear);
+  fog *= clamp(.87 + noise(point*6.).r*.32 + rough.x*.26,0.,1.);
+  vec2 st = uv + (-lens*.056 + vec2(0.,film.z*.021) + rough.yz*.004*fog) *
+                 min(size.x,size.y)/size;
+  float blur = .24 + 4.24 * fog;
+  vec3 col = street(st,blur);
+  vec3 bloom = textureLod(plate,project(st),6.).rgb;
+  col = mix(col, bloom*.76 + vec3(.137,.2,.22), fog*.34);
+  col += (lens.y*.35 - dot(lens,lens)*.26) * (.52 + bloom);
+  float highlight = 1.-smoothstep(.04,.27,length(lens - vec2(-.34,-.49)));
+  col += highlight * (.4 + bloom);
+  // Streaks behind the glass follow the wind instead of the camera.
+  vec2 wind = vec2(point.x + point.y*.14,point.y);
+  float rain = noise(wind*vec2(330.,20.) - vec2(0.,time*33.)).r;
+  col += max(0.,rain-.27) * (.24 + bloom) * (1.-.74*fog);
+  col += vec3(.12,.17,.2) * pow(max(0.,cos(time*.46 - 2.)),190.);
+  expose(col);
+}`
+
+function canvas2d() {
+  return document.createElement('canvas').getContext('2d')
+}
+
+function shader(gl, type, source) {
+  const part = gl.createShader(type)
+  gl.shaderSource(part, source)
+  gl.compileShader(part)
+  if (!gl.getShaderParameter(part, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(part))
+  return part
+}
+
+function optics(image, rain) {
+  const surface = document.createElement('canvas')
+  const gl = surface.getContext('webgl2', { alpha: false, antialias: false, depth: false })
+  if (!gl) return
+  const close = () => gl.getExtension('WEBGL_lose_context')?.loseContext()
+  try {
+    const program = gl.createProgram()
+    gl.attachShader(program, shader(gl, gl.VERTEX_SHADER, vertex))
+    gl.attachShader(program, shader(gl, gl.FRAGMENT_SHADER, rain ? glass : water))
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+    gl.useProgram(program)
+    const location = (name) => gl.getUniformLocation(program, name)
+    const [time, size, camera, impact, traffic, night, defocus] = [
+      'time',
+      'size',
+      'rect',
+      'impact',
+      'traffic',
+      'night',
+      'focus',
+    ].map(location)
+    function texture(unit, name, source, repeat = false) {
+      gl.activeTexture(gl.TEXTURE0 + unit)
+      const tex = gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D, tex)
+      gl.uniform1i(location(name), unit)
+      const wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
+      const mips = source && !repeat
+      gl.texParameteri(
+        gl.TEXTURE_2D,
+        gl.TEXTURE_MIN_FILTER,
+        mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
+      )
+      if (source) {
+        upload(source)
+        if (mips) gl.generateMipmap(gl.TEXTURE_2D)
+      }
+    }
+    function upload(source) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    }
+    const noise = new ImageData(256, 256)
+    for (let i = 0; i < noise.data.length; i++) noise.data[i] = Math.random() * 255
+    texture(0, 'plate', image)
+    texture(1, 'grain', noise, true)
+    if (rain) texture(2, 'bus', art.bus33)
+    texture(3, 'layer')
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    return {
+      close,
+      draw({ c, w, h, t }, rect, layer, options, focus) {
+        if (gl.isContextLost()) return false
+        const scale = Math.min(
+          c.canvas.width / w,
+          1920 / Math.max(w, h),
+          Math.sqrt(1800000 / (w * h)),
+        )
+        const width = Math.round(w * scale)
+        const height = Math.round(h * scale)
+        if (surface.width !== width || surface.height !== height) {
+          surface.width = width
+          surface.height = height
+          gl.viewport(0, 0, width, height)
+        }
+        upload(layer)
+        gl.uniform1f(time, t)
+        gl.uniform2f(size, w, h)
+        gl.uniform4fv(camera, rect)
+        if (rain) gl.uniform4fv(traffic, options)
+        else {
+          gl.uniform4fv(impact, options)
+          gl.uniform1f(night, image === art.ubin ? 1 : 0)
+          gl.uniform1f(defocus, focus)
+        }
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        c.drawImage(surface, 0, 0, w, h)
+        return true
+      },
+    }
+  } catch (error) {
+    console.warn('Using canvas water effects', error)
+    close()
+  }
+}
+
+// The full frame is composited back into the shared 2D canvas so a postcard
+// always sees the same composition, even after WebGL discards the framebuffer.
+function scene(image, animate) {
+  const gpu = optics(image, image === art.tiong)
+  const layer = canvas2d()
+  let canvas
+  function draw(view) {
+    const { w, h, c } = view
+    if (!w || !h) return
+    canvas = c.canvas
+    const scale = Math.min(1.5, 1050 / Math.max(w, h))
+    const width = Math.round(w * scale)
+    const height = Math.round(h * scale)
+    if (width !== layer.canvas.width || height !== layer.canvas.height) {
+      layer.canvas.width = width
+      layer.canvas.height = height
+      layer.setTransform(width / w, 0, 0, height / h, 0, 0)
+    }
+    animate(view, layer, (rect, options, focus) =>
+      gpu?.draw(view, rect, layer.canvas, options, focus),
+    )
+  }
+  draw.close = () => gpu?.close()
+  draw.capture = () => canvas?.toDataURL()
+  return draw
+}
+
+function seaPlate(
+  view,
+  image,
+  layer,
+  render,
+  zoom,
+  pan,
+  impact = [0, 0, 0, 0],
+  kick = 0,
+  focus = 0,
+) {
+  const { c, w, h, t } = view
+  const rect = fit(view, image, zoom, 0.5 + 0.04 * sin(t * 0.35) + pan * 0.13)
+  rect[0] += w * (0.009 * sin(t * 0.71) - pan * 0.036)
+  rect[1] += h * (0.008 * sin(t * 1.12) + kick)
+  if (!render(rect, impact, focus)) {
+    c.drawImage(image, ...rect)
+    const [left, top, width, height] = rect
+    const row = Math.max(1, h / 400)
+    for (let y = h * 0.565; y < h; y += row) {
+      const wave = sin((84 * y) / h - t * 3) * 3 + sin((170 * y) / h + t * 4) * 2
+      const dy = wave * (y / h - 0.565)
+      c.drawImage(
+        image,
+        0,
+        ((y - top + dy) / height) * image.height,
+        image.width,
+        (row / height) * image.height,
+        left + dy,
+        y,
+        width,
+        row + 0.3,
+      )
+      c.drawImage(
+        layer.canvas,
+        0,
+        (y / h) * layer.canvas.height,
+        layer.canvas.width,
+        (row / h) * layer.canvas.height,
+        wave,
+        y,
+        w,
+        row + 0.4,
+      )
+    }
+  }
+}
+
+function glow(c, x, y, r, color, opacity = 1) {
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  c.globalAlpha *= opacity
+  const gradient = c.createRadialGradient(x, y, 0, x, y, r)
+  gradient.addColorStop(0, color)
+  gradient.addColorStop(1, color.slice(0, 7) + '00')
+  c.fillStyle = gradient
+  c.fillRect(x - r, y - r, 2 * r, 2 * r)
+  c.restore()
+}
+
+function windowFallback(view, mask, rect, busRect, haze) {
+  const { w, h, c, t } = view
+  c.drawImage(art.tiong, ...rect)
+  c.drawImage(art.bus33, ...busRect)
+  if (haze.canvas.width !== mask.width || haze.canvas.height !== mask.height) {
+    haze.canvas.width = mask.width
+    haze.canvas.height = mask.height
+  }
+  haze.globalCompositeOperation = 'copy'
+  haze.filter = 'blur(8px)'
+  haze.drawImage(c.canvas, -24, -24, mask.width + 48, mask.height + 48)
+  haze.filter = 'none'
+  haze.globalCompositeOperation = 'source-over'
+  haze.fillStyle = '#bed4dc38'
+  haze.fillRect(0, 0, mask.width, mask.height)
+  haze.globalCompositeOperation = 'destination-out'
+  haze.drawImage(mask, 0, 0)
+  c.drawImage(haze.canvas, 0, 0, w, h)
+  for (let i = 1; i <= 540; i++) {
+    const x = seed(i) * w + 2 * sin(i + t)
+    const y = fract(seed(i + 2) + t * seed(i + 5) ** 5 * 0.21) * h
+    const r = Math.min(w, h) * (0.001 + 0.006 * seed(i + 10) ** 3)
+    oval(c, x, y, r, r * 1.24, '#08182966')
+    oval(c, x, y + r * 0.5, r * 0.74, r * 0.54, '#cfe8f783')
+    oval(c, x - r * 0.32, y - r * 0.63, r * 0.24, r * 0.2, '#fffff2')
+  }
+}
+
+export function monsoon() {
+  let previous, haze
+  let fogTime = 0
+  return scene(art.tiong, (view, mask, render) => {
+    const { c, w, h, t, dt, x, y, held, pressed, hint } = view
+    const size = Math.min(w, h)
+    // Decay in steps so the 8-bit mask keeps fading even at 120 Hz.
+    fogTime += dt
+    if (fogTime > 0.19) {
+      mask.globalCompositeOperation = 'destination-out'
+      mask.fillStyle = 'rgba(0,0,0,' + (1 - exp(-fogTime * 0.19)) + ')'
+      mask.fillRect(0, 0, w, h)
+      fogTime = 0
+    }
+    mask.globalCompositeOperation = 'source-over'
+    if (held || pressed) {
+      const from =
+        previous && !pressed && previous.w === w && previous.h === h ? previous : { x, y }
+      mask.lineCap = 'round'
+      for (let i = 0; i < 6; i++) {
+        mask.strokeStyle = i === 5 ? '#fff' : '#ffffff4f'
+        mask.lineWidth = size * (0.173 - i * 0.011)
+        mask.beginPath()
+        mask.moveTo(from.x, from.y)
+        mask.lineTo(x + 0.01, y)
+        mask.stroke()
+      }
+    }
+    previous = held ? { x, y, w, h } : null
+    const rect = fit(view, art.tiong, 1.125 + 0.035 * sin(t * 0.41), 0.735 + 0.085 * sin(t * 0.31))
+    rect[0] += 0.029 * w * sin(t * 0.69)
+    rect[1] += h * (0.006 * sin(t * 1.45) + 0.001 * sin(t * 13.1))
+    const width = h * 1.11
+    const busRect = [
+      w + 0.2 * width - fract((t + 8) / 14) * (w + width * 1.4) * 4,
+      h * 0.393,
+      width,
+      width * 0.482,
+    ]
+    if (!render(rect, busRect))
+      windowFallback(view, mask.canvas, rect, busRect, (haze ??= canvas2d()))
+    // A fluorescent strip in the cabin doubles in the laminated pane.
+    c.save()
+    c.rotate(-0.079)
+    for (let i = 0; i < 2; i++) {
+      const y = h * (0.105 + 0.009 * i)
+      const bar = c.createLinearGradient(0, y, 0, y + size * 0.03)
+      bar.addColorStop(0, '#f4fff900')
+      bar.addColorStop(0.55, '#e5fff212')
+      bar.addColorStop(1, '#ffffed00')
+      c.fillStyle = bar
+      c.fillRect(w * 0.15 + 3 * sin(t), y, w * 0.66, size * 0.03)
+    }
+    c.restore()
+    hint('Draw on the steamed-up window')
+  })
+}
+
+// Backlit spray sheet breaks into individual ballistic droplets. The front
+// and rear fans pass either side of the catch as it clears the surface.
+function splash(c, x, y, width, age, front = true) {
+  if (age < 0 || age > 1.45) return
+  const spread = 1 - exp(-age * 6)
+  const height = width * 0.49 * spread * (1 - ease((age - 0.28) / 0.57))
+  c.save()
+  c.translate(x, y)
+  c.globalCompositeOperation = 'screen'
+  if (height > 0) {
+    c.scale(front ? 1 : -1, front ? 0.85 : 1.18)
+    c.globalAlpha = (0.97 - 0.97 * ease((age - 0.21) / 0.63)) * (front ? 0.91 : 0.67)
+    const span = width * (0.27 + spread * 0.74 + age * 0.27)
+    c.drawImage(art.spray, -span / 2, -height * 0.89, span, height)
+  }
+  c.restore()
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  for (let i = front ? 0 : 1; i < 188; i += 2) {
+    const flight = age - seed(i) * 0.12
+    const dx = (seed(i + 9) - 0.5) * 1.82 * flight
+    const dy = flight * (1.33 * flight - 0.24 - seed(i + 17) * 1.45)
+    if (flight < 0 || dy > 0) continue
+    const radius = width * (0.0012 + 0.0042 * seed(i + 5) ** 5)
+    c.globalAlpha = (0.45 + seed(i + 6) * 0.48) * (1 - ease(age - 0.3))
+    oval(
+      c,
+      x + width * dx,
+      y + width * dy,
+      radius,
+      radius * (1.15 + Math.abs(flight - 0.5) * 2),
+      '#ffe9ba',
+      dx,
+    )
+  }
+  c.restore()
+}
+
+function reflection(ctx, x, y, opacity, paint) {
+  ctx.save()
+  ctx.globalAlpha *= opacity
+  // A submerged part of an object casts no reflection above the waterline.
+  ctx.beginPath()
+  ctx.rect(0, y, ctx.canvas.width / ctx.getTransform().a, ctx.canvas.height / ctx.getTransform().d)
+  ctx.clip()
+  ctx.translate(x, y)
+  ctx.scale(1, -0.75)
+  paint(ctx)
+  ctx.restore()
+}
+
+function ring(c, x, y, r, alpha) {
+  c.save()
+  c.translate(x, y)
+  c.scale(1, 0.195)
+  for (let i = 0; i < 2; i++) {
+    c.strokeStyle = i ? '#fff7db' : '#081b22'
+    c.lineWidth = i ? 2 : 5
+    c.globalAlpha = alpha * (i ? 0.72 : 0.53)
+    c.beginPath()
+    c.arc(0, i * 2, r, 0.16, PI - 0.12)
+    c.arc(0, i * 2, r, PI + 0.26, tau - 0.38)
+    c.stroke()
+  }
+  c.restore()
+}
+
+function line(c, x, y, endX, endY, sag = 0) {
+  c.save()
+  c.beginPath()
+  c.moveTo(x, y)
+  c.quadraticCurveTo((x + endX) * 0.5, (y + endY) * 0.5 + sag, endX, endY)
+  c.lineWidth = 1.9
+  c.strokeStyle = '#08161877'
+  c.stroke()
+  c.lineWidth = 0.9
+  c.strokeStyle = '#ffffefdb'
+  c.stroke()
+  c.restore()
+}
+
+function catchPose(view, chair, spot, age) {
+  const { w, h } = view
+  const size = Math.min(w, h)
+  const rise = 1 - (1 - clamp((age - 0.055) / 0.63)) ** 3
+  const height = Math.min(h * 0.55, size * 0.76) * (0.31 + 0.69 * rise)
+  const swing = sin(8 * age - 0.4) * exp(-1.74 * age)
+  const x =
+    mix(spot * w, 0.5 * w, ease(age / 0.69)) + size * (0.092 * swing + 0.022 * sin(age * 2.8))
+  const surface = h * 0.71
+  const y =
+    mix(surface + h * 0.04, h * 0.435 - height * 0.5, rise) -
+    size * 0.114 * sin(PI * rise) +
+    size * (0.049 * sin(10 * age) * exp(-age * 1.26) + 0.014 * sin(age * 3))
+  const rotation = (chair ? 0.24 : 0.32) + swing * 0.67 + 0.06 * sin(2.8 * age)
+  const fishBend = sin(18 * age) * (0.021 + 0.072 * exp(-age * 1.2))
+  function paint(ctx) {
+    ctx.save()
+    ctx.rotate(rotation)
+    const image = chair ? art.chair : art.fish
+    const width = (height * image.width) / image.height
+    if (chair) ctx.drawImage(image, -width * 0.33, 0, width, height)
+    else {
+      // The mouth is pinned to the line. Bend progressively from the
+      // gills to the tail so the fish struggles instead of spinning rigidly.
+      for (let i = 0; i < 48; i++) {
+        const f = i / 48
+        const bend = f * f * fishBend * width
+        ctx.save()
+        ctx.translate(-width * 0.2 + bend, height * f)
+        ctx.transform(1, 0, (2 * f * fishBend * width) / height, 1, 0, 0)
+        ctx.drawImage(
+          image,
+          0,
+          image.height * f,
+          image.width,
+          image.height / 48,
+          0,
+          0,
+          width,
+          height / 48 + 0.8,
+        )
+        ctx.restore()
+      }
+    }
+    ctx.restore()
+  }
+  return { x, y, height, paint, surface }
+}
+
+function landed(view, pose, age, spot) {
+  const { c, w, h } = view
+  const { x, y, height, paint, surface } = pose
+  const span = Math.min(w, h) * 0.87
+  splash(c, spot * w, surface, span, age, false)
+  c.save()
+  c.beginPath()
+  c.rect(0, 0, w, surface)
+  if (age < 0.41) c.clip()
+  line(c, x, y + 6, w * 0.5, -h * 0.09)
+  c.translate(x, y)
+  paint(c)
+  c.restore()
+  // Water running off the catch accelerates and dwindles.
+  for (let i = 0; i < 44; i++) {
+    const life = fract(age * 1.5 + seed(i))
+    const dx = (seed(i + 15) - 0.5) * height * 0.47
+    const dy = height * (seed(i + 7) * 0.42 + 0.44 + life * life * 0.6)
+    if (dy + y > surface || seed(i + 8) > 0.15 + exp(-age * 0.83)) continue
+    oval(c, x + dx, y + dy, height * 0.002, height * (0.002 + 0.012 * life), '#fffdebb9')
+  }
+  splash(c, spot * w, surface, span, age)
+}
+
+function rod(view, reach, bend) {
+  const { c, w, h, t } = view
+  const size = Math.min(w, h)
+  const baseX = w * 0.93
+  const baseY = h + size * 0.1
+  const dx = -size * (0.295 + 0.013 * sin(t * 1.7) - reach * 0.25)
+  const dy = -Math.min(h, 1.52 * size) * (0.49 + 0.017 * sin(t * 1.25) + reach * 0.285)
+  const length = Math.hypot(dx, dy)
+  const angle = Math.atan2(dy, dx) + PI / 2
+  const deflection = size * bend
+  const at = (f) => -deflection * f * f * f
+  const radius = (f) => size * (0.0015 + 0.012 * (1 - f) ** 2)
+  c.save()
+  c.translate(baseX, baseY)
+  c.rotate(angle)
+  // Tapered carbon blank, metal ferrules and guide eyes.
+  for (let i = 0; i < 54; i++) {
+    const f = i / 54
+    const r = radius(f)
+    const x = at(f)
+    const next = at(f + 1 / 54)
+    c.save()
+    c.translate(x, -f * length)
+    c.rotate(Math.atan2(next - x, length / 54))
+    const graphite = c.createLinearGradient(-r, 0, r, 0)
+    const ferrule = [10, 23, 34, 43, 50, 53].includes(i)
+    graphite.addColorStop(0, '#080f13')
+    graphite.addColorStop(0.14, ferrule ? '#fffbd3' : '#888c7d')
+    graphite.addColorStop(0.29, ferrule ? '#ed7440' : '#2a3841')
+    graphite.addColorStop(0.72, ferrule ? '#661c09' : '#080c12')
+    graphite.addColorStop(1, '#252528')
+    c.fillStyle = graphite
+    c.fillRect(-r, -length / 54, r * 2, length / 54 + 0.6)
+    if (ferrule) {
+      c.strokeStyle = '#1c1712'
+      c.lineWidth = Math.max(1, size * 0.002)
+      c.beginPath()
+      c.ellipse(-r * 2.1, -3, 1.6 * r, 1.95 * r, 0.48, 0, tau)
+      c.stroke()
+      c.fillStyle = '#ddcba4'
+      c.fillRect(-r, 0, r * 2, 0.8)
+    }
+    c.restore()
+  }
+  c.restore()
+  return [baseX + dx - deflection * cos(angle), baseY + dy - deflection * sin(angle)]
+}
+
+function bobber(c, r, rotation) {
+  c.save()
+  c.rotate(rotation)
+  c.scale(r, r)
+  c.fillStyle = '#231415'
+  c.fillRect(-0.086, -2.67, 0.172, 2)
+  c.fillStyle = '#ff621c'
+  c.fillRect(-0.104, -2.7, 0.208, 0.7)
+  c.scale(1, 1.13)
+  const paint = c.createLinearGradient(0, -1, 0, 1)
+  paint.addColorStop(0, '#ffbd54')
+  paint.addColorStop(0.24, '#ff4911')
+  paint.addColorStop(0.54, '#c11e08')
+  paint.addColorStop(0.55, '#281516')
+  paint.addColorStop(0.62, '#fffcec')
+  paint.addColorStop(1, '#b8c7bf')
+  oval(c, 0, 0, 1, 1, paint)
+  const gloss = c.createRadialGradient(-0.5, -0.55, 0, -0.3, -0.4, 1.37)
+  gloss.addColorStop(0, '#fffce9')
+  gloss.addColorStop(0.19, '#fffcee18')
+  gloss.addColorStop(0.63, '#24090719')
+  gloss.addColorStop(1, '#0c171cc9')
+  oval(c, 0, 0, 1, 1, gloss)
+  c.restore()
+}
 
 export function fishing() {
   let state = 'ready',
     start = 0,
     spot = 0.5,
     catches = 0
-  return (view) => {
-    const { c, w, h, t, x, pressed, hint } = view
-    cover(view, art.jetty)
-    sparks(view, 1, 0.57)
-    birds(view, 0.31)
-    let elapsed = t - start
-    const bite = elapsed > 1.85 && elapsed < 3.35
+  const biting = (age) => age > 1.85 && age < 3.35
+  return scene(art.bedok, (view, layer, render) => {
+    const { c, w, h, t, x, pressed, hint, tone } = view
+    const size = Math.min(w, h)
     if (pressed) {
       if (state === 'waiting') {
-        state = bite ? 'caught' : 'missed'
-        if (bite) catches++
+        state = biting(t - start) ? 'caught' : 'missed'
+        if (state === 'caught') {
+          catches++
+          tone?.(220, 960, 0.43)
+        }
       } else {
         spot = clamp(x / w, 0.15, 0.85)
         state = 'waiting'
+        tone?.(660, 123, 0.33)
       }
       start = t
-      elapsed = 0
     }
+    const age = t - start
+    if (state === 'waiting' && age >= 3.35) state = 'missed'
+    const waiting = state === 'waiting'
+    const bite = waiting && biting(age)
+    const chair = catches % 2 === 1
+    const caught = state === 'caught'
     const X = w * spot
-    const Y = h * 0.69
-    const size = Math.min(w, h)
-    if (state === 'caught') {
-      const chair = catches % 2 === 1
-      const rise = 1 - Math.pow(1 - clamp(elapsed * 1.55), 3)
-      const y = Y + h * (0.32 - 0.51 * rise) + Math.sin(elapsed * 3) * 9
-      c.strokeStyle = '#fffcdbcc'
-      c.lineWidth = 2
-      c.beginPath()
-      c.moveTo(w * 0.5, -10)
-      c.lineTo(w * 0.5, y)
-      c.stroke()
-      sprite(
-        c,
-        chair ? art.chair : art.fish,
-        w * 0.5,
-        y + size * 0.2,
-        size * (0.22 + 0.23 * rise),
-        Math.sin(elapsed * 4) * 0.11,
-      )
-      for (let i = 1; i < 37; i++) {
-        oval(
-          c,
-          w * 0.5 + Math.sin(i * 77) * size * elapsed * 0.7,
-          Y + size * (elapsed * elapsed - elapsed * (0.5 + (i % 7) * 0.15)),
-          3,
-          6,
-          '#fffbdeab',
-        )
-      }
+    const Y = h * 0.71
+    const cast = clamp(age * 2)
+    const radius = Math.max(10, size * 0.021)
+    const rotation = 0.16 * sin(t * 3) + (bite ? 0.53 * sin(age * 29) : 0)
+    const jump = bite ? Math.max(0, sin((age - 1.85) * 16)) ** 2 : 0
+    const bobY = Y + sin(t * 5) * 3 - radius * (0.55 + jump * 3.15)
+    const pose = caught && catchPose(view, chair, spot, age)
+    layer.clearRect(0, 0, w, h)
+    let impact
+    if (waiting && cast === 1) {
+      reflection(layer, X, Y, 0.63, (ctx) => {
+        ctx.translate(0, bobY - Y)
+        bobber(ctx, radius, rotation)
+      })
+      const pulse = bite ? fract((age - 1.85) * 2.5) : age - 0.5
+      impact = [X, Y, pulse, (1 - ease(pulse)) * 0.85]
+    }
+    if (caught) {
+      reflection(layer, pose.x, Y, 0.45, (ctx) => {
+        ctx.translate(0, pose.y - Y)
+        pose.paint(ctx)
+      })
+      impact = [X, Y, age, 1.3 * (1 - ease(age * 0.52))]
+    }
+    const punch = caught ? 0.225 * ease(age * 2) : 0
+    const kick = caught ? 0.039 * sin(age * 21) * exp(-age * 4) : 0.013 * sin(t * 0.7)
+    const pan = (spot - 0.5) * (waiting ? ease(age * 1.5) : 1 - ease(age * 1.5))
+    seaPlate(
+      view,
+      art.bedok,
+      layer,
+      render,
+      1.095 + 0.015 * sin(t * 0.49) + punch,
+      pan,
+      impact,
+      kick,
+      punch * 8,
+    )
+    if (caught) {
+      landed(view, pose, age, spot)
       hint(chair ? 'Wah, a whole chair. Tap to cast again.' : 'A barramundi! Tap to cast again.')
       return
     }
-    if (state !== 'waiting') {
+    const reach = waiting ? sin(PI * cast) : 0
+    const bend = bite ? 0.084 * sin(age * 16) : 0.055 * reach + 0.012
+    const [tipX, tipY] = rod(view, reach, bend)
+    if (!waiting) {
+      const endX = tipX + sin(t * 2.5) * size * 0.018
+      const endY = tipY + size * 0.123
+      line(c, tipX, tipY, endX, endY)
+      bobAt(c, endX, endY, radius * 1.26, 0.13 * sin(t * 2.5))
       hint(state === 'ready' ? 'Tap the water to cast' : 'It got away! Tap to recast.')
       return
     }
-    const cast = clamp(elapsed * 2)
-    const bobX = mix(w * 0.88, X, cast)
-    const bobY =
-      mix(h, Y, cast) -
-      Math.sin(cast * Math.PI) * h * 0.44 +
-      Math.sin(t * (bite ? 28 : 4)) * (bite ? 14 : 4)
-    c.beginPath()
-    c.moveTo(w * 0.86, h)
-    c.quadraticCurveTo(w * 0.78, h * 0.78, bobX, bobY)
-    c.strokeStyle = '#fff7d4c9'
-    c.lineWidth = 1.7
-    c.stroke()
+    const bx = mix(tipX, X, cast)
+    const by = mix(tipY + size * 0.123, bobY, cast) - sin(PI * cast) * h * 0.27
     if (cast === 1) {
-      oval(c, X + Math.sin(t * 2) * 53, Y + 20, 57, 13, '#193a4744', Math.cos(t) * 0.25)
+      // A shape circling just beneath the float telegraphs the bite.
+      c.save()
+      c.translate(X + cos(age * 3.4) * size * 0.094, Y + size * (0.021 + sin(age * 3.4) * 0.022))
+      c.scale(1, 0.45)
+      c.rotate(1.25 + age * 3.4)
+      c.globalAlpha = 0.3 * ease(age - 0.56)
+      c.globalCompositeOperation = 'multiply'
+      oval(c, 0, 0, size * 0.077, size * 0.023, '#274147')
+      oval(c, -size * 0.078, size * 0.009 * sin(age * 21), size * 0.017, size * 0.023, '#274147')
+      c.restore()
       for (let i = 0; i < 3; i++) {
-        const pulse = (elapsed * (bite ? 1.8 : 0.5) + i / 3) % 1
-        c.beginPath()
-        c.ellipse(X, Y, 90 * pulse, 19 * pulse, 0, 0, tau)
-        c.strokeStyle = 'rgba(255,255,230,' + (1 - pulse) + ')'
-        c.stroke()
+        const phase = fract((age - 0.5) * (bite ? 1.43 : 0.56) + i / 3)
+        ring(c, X, Y, size * (0.023 + phase * 0.15), (1 - phase) ** 2)
       }
+      splash(c, X, Y, size * 0.177, (age - 0.5) * 1.7)
+      if (bite) splash(c, X, Y, size * 0.198, fract((age - 1.85) * 2.5))
     }
-    oval(c, bobX, bobY, 11, 13, '#fff3df')
-    oval(c, bobX, bobY - 6, 10, 8, '#ed411f')
+    line(c, tipX, tipY, bx, by, reach * size * 0.28 + (bite ? 0 : size * 0.044))
+    bobAt(c, bx, by, radius * (1.26 - 0.26 * cast), rotation + reach * 3)
     hint(bite ? 'Quick, tap to reel in!' : 'Wait for the float to jump…')
-    if (elapsed >= 3.35) state = 'missed'
+  })
+}
+
+function bobAt(c, x, y, radius, rotation) {
+  c.save()
+  c.translate(x, y)
+  bobber(c, radius, rotation)
+  c.restore()
+}
+
+function ferry(ctx, height, heading, pitch) {
+  ctx.save()
+  ctx.scale(heading, 1)
+  ctx.rotate(pitch)
+  sprite(ctx, art.boat, 0, height * 0.124, height)
+  glow(ctx, -height * 0.16, -height * 0.48, height * 0.42, '#ff952a', 0.25)
+  ctx.restore()
+}
+
+// The water pass refracts the trail in the same coordinate space as the
+// reflection. Older eddies drift outwards and the phosphorescence dies down.
+function wakeTrail(layer, view, wake) {
+  const { w, h, t } = view
+  const size = Math.min(w, h)
+  layer.save()
+  layer.scale(1, 0.32)
+  layer.globalCompositeOperation = 'lighter'
+  for (const point of wake) {
+    const age = t - point.born
+    const x = w * point.u
+    const y = (h * point.v) / 0.32
+    const spread = size * (0.033 + age * 0.093)
+    const alpha = (1 - age / 2.4) ** 2
+    glow(layer, x, y, spread, '#00d8ff', 0.23 * alpha)
+    for (let i = 0; i < 22; i++) {
+      const n = i * 7.345 + point.born * 10
+      const side = i % 2 ? 1 : -1
+      const dx = (seed(n) - 0.5) * spread * 2
+      const dy = side * spread * (0.5 + seed(n + 1))
+      layer.globalAlpha = alpha * (0.37 + sin(n + t * 3) * 0.27)
+      oval(
+        layer,
+        x + dx,
+        y + dy,
+        size * 0.014 * seed(n + 3),
+        size * 0.007,
+        i % 3 ? '#12fffb' : '#dcffff',
+      )
+    }
+    layer.globalAlpha = 1
+  }
+  layer.restore()
+}
+
+function waterline(c, x, y, width, heading, t, power) {
+  c.save()
+  c.translate(x, y)
+  c.scale(heading, 1)
+  c.globalCompositeOperation = 'screen'
+  for (let i = 0; i < 90; i++) {
+    const f = fract(seed(i) - t * (0.055 + power * 0.62))
+    const dx = width * (f - 0.54)
+    const crest = Math.max(0, cos(f * 6.3))
+    const dy = width * (0.029 * seed(i + 3) - 0.026 * crest - power * crest * 0.03 * seed(i + 6))
+    const radius = width * (0.012 + seed(i + 1) * 0.046) * (0.27 + power)
+    c.globalAlpha = (0.32 + 0.22 * sin(i + t * 8)) * (0.55 + 0.45 * power)
+    oval(c, dx, dy, radius, width * 0.0045, '#d3ffff')
+  }
+  c.restore()
+}
+
+function beacon(ctx, height, t) {
+  const light = (0.5 + 0.5 * sin(t * 4.6)) ** 2
+  sprite(ctx, art.lightBuoy, 0, height * 0.047, height, 0.043 * sin(t * 2.9))
+  const y = -height * 0.856
+  glow(ctx, 0, y, height * 1.38, '#ff730b', 0.21 + 0.23 * light)
+  glow(ctx, 0, y, height * 0.48, '#ffa824', 0.5 + 0.47 * light)
+  glow(ctx, 0, y, height * 0.18, '#fff98f')
+  ctx.save()
+  ctx.translate(0, y)
+  ctx.scale(1, 0.033)
+  glow(ctx, 0, 0, height * (1.29 + light), '#ffd18f', 0.46 + 0.3 * light)
+  ctx.restore()
+}
+
+function breach(view, layer, age, level) {
+  if (age < 0 || age > 4.7) return
+  const { w, h } = view
+  const size = Math.min(w, h)
+  const u = clamp(age / 3.15)
+  const rise = 4 * u * (1 - u)
+  const span = size * 0.618
+  const x = w * 0.5 + span * (0.53 - 1.06 * u)
+  const y = level + span * (0.555 - 0.885 * rise)
+  function paint(ctx) {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(0.92 - u * 1.52)
+    ctx.scale(1, 1 - 0.13 * sin(u * PI))
+    ctx.drawImage(art.whale, -span * 0.5, -span * 0.263, span, span * 0.526)
+    ctx.restore()
+  }
+  reflection(layer, 0, level, 0.64, (ctx) => {
+    ctx.translate(0, -level)
+    paint(ctx)
+  })
+  return (c) => {
+    c.save()
+    c.beginPath()
+    c.rect(0, 0, w, level)
+    c.clip()
+    paint(c)
+    // A curtain of spray slips off the flukes at the apex.
+    for (let i = 0; i < 108; i++) {
+      const fall = fract(seed(i) + age * 0.84)
+      const dx = (seed(i + 11) - 0.5) * span * 0.82
+      const dy = (0.12 + 0.52 * fall * fall) * span
+      c.globalAlpha = rise * (1 - fall) * 0.78
+      oval(c, x + dx, y + dy + dx * 0.39, span * 0.0016, span * 0.004, '#fbf5ea')
+    }
+    c.restore()
+    splash(c, w * 0.5 + span * 0.49, level, span * 0.9, (age - 0.08) * 0.69)
+    splash(c, w * 0.5 - span * 0.44, level, span * 1.12, (age - 2.22) * 0.64)
   }
 }
 
@@ -94,7 +893,12 @@ export function sailing() {
   let boatX = 0.38,
     boatY = 0.8,
     course = 0,
-    heading = 0
+    heading = 1
+  let power = 0,
+    turn = 0,
+    pan = 0,
+    finale,
+    lastLight = -4
   const markers = [
     [0.74, 0.67],
     [0.25, 0.7],
@@ -103,100 +907,114 @@ export function sailing() {
     [0.82, 0.66],
   ]
   const wake = []
-  return (view) => {
-    const { c, w, h, t, x, y, held, dt, hint } = view
-    cover(view, art.sea, 1.04, 0.5 + 0.045 * Math.sin(t * 0.33))
-    sparks(view, 1, 0.68, 120)
-    birds(view)
+  return scene(art.ubin, (view, layer, render) => {
+    const { c, w, h, t, x, y, held, dt, hint, tone } = view
     const size = Math.min(w, h)
-    if (held) {
-      const turn = clamp(x / w, 0.05, 0.95) - boatX
-      if (Math.abs(turn) > 0.015) heading = turn < 0 ? 1 : 0
-      boatX += clamp(turn, -dt * 0.29, dt * 0.29)
-      const coast = 0.65 + Math.max(0, 0.45 - boatX) * 0.28
-      boatY += clamp(clamp(y / h, coast, 0.88) - boatY, -dt * 0.22, dt * 0.22)
+    const dx = held ? clamp(x / w, 0.05, 0.95) - boatX : 0
+    const coast = 0.65 + Math.max(0, 0.45 - boatX) * 0.28
+    const dy = held ? clamp(y / h, coast, 0.88) - boatY : 0
+    const moving = Math.abs(dx) + Math.abs(dy) > 0.006
+    if (Math.abs(dx) > 0.015 && Math.sign(dx) !== heading) {
+      heading = Math.sign(dx)
+      turn = 1
     }
+    boatX += clamp(dx, -dt * 0.29, dt * 0.29)
+    boatY += clamp(dy, -dt * 0.22, dt * 0.22)
+    power = mix(power, moving ? 1 : 0, 1 - exp(-dt * 5))
+    pan = mix(pan, boatX - 0.5, 1 - exp(-dt * 2))
+    turn *= exp(-dt * 6)
+    const breachAge = (t + 14) % 22
     if (course < markers.length) {
       const [u, v] = markers[course]
-      const light = 0.5 + 0.5 * Math.sin(t * 5)
-      const glow = c.createLinearGradient(0, (v - 0.3) * h, 0, v * h)
-      glow.addColorStop(0, '#ffe55500')
-      glow.addColorStop(1, '#ffe555db')
-      c.fillStyle = glow
-      c.fillRect(u * w - size * 0.02, (v - 0.3) * h, size * 0.04, h * 0.3)
-      oval(c, u * w, v * h, size * 0.055, size * 0.015, '#fffacaaf')
-      oval(c, u * w, v * h - 9, 9, 15, '#ed5428')
-      oval(c, u * w, v * h - 20, 5 + light * 4, 5 + light * 4, '#fffa98')
-      if (Math.hypot((u - boatX) * w, (v - boatY) * h) < size * 0.075) course++
+      if (Math.hypot((u - boatX) * w, (v - boatY) * h) < size * 0.075) {
+        course++
+        tone?.(320 + course * 55, 880 + course * 160, 0.64)
+        lastLight = t
+        if (course === markers.length) {
+          // Let an ongoing leap play through when the final lantern is reached.
+          finale = breachAge < 3.1 ? t - breachAge : t
+        }
+      }
     }
-    if (held) wake.push({ u: boatX, v: boatY, born: t })
-    while (wake.length && t - wake[0].born > 1.4) wake.shift()
-    for (const dot of wake) {
-      const age = t - dot.born
-      oval(
+
+    const final = finale !== undefined
+    const since = t - lastLight
+    const pitch = sin(3 * t) * 0.029 + sin(t * 5.39) * 0.012 - 0.038 * power
+    const height = size * (boatY - 0.32) * 0.405
+    const width = (height * art.boat.width) / art.boat.height
+    const bx = w * boatX
+    const by = h * boatY + size * (0.006 * sin(t * 3.18) + 0.004 * cos(t * 5.3))
+    const face = heading * (1 - 0.48 * turn)
+    if (moving && (!wake.length || t - wake[wake.length - 1].born >= 0.036)) {
+      wake.push({ u: boatX - (face * 0.33 * width) / w, v: boatY, born: t })
+    }
+    while (wake.length && t - wake[0].born >= 2.4) wake.shift()
+    layer.clearRect(0, 0, w, h)
+    const paintBoat = (ctx) => ferry(ctx, height, face, pitch)
+    const level = h * 0.598 + 0.008 * h * sin(t * 1.12)
+    const age = final ? (t - finale) % 17 : breachAge
+    const whale = breach(view, layer, age, level)
+    const farX = (1.15 - fract(t / 30 + 0.18) * 1.3) * w
+    const farY = level + size * 0.023
+    const farHeight = size * 0.046
+    const far = (ctx) => ferry(ctx, farHeight, -1, sin(t * 4) * 0.032)
+    reflection(layer, farX, farY, 0.72, far)
+    let lightX, lightY
+    const lightHeight = Math.max(43, size * 0.105)
+    const paintLight = (ctx) => beacon(ctx, lightHeight, t)
+    if (!final) {
+      lightX = markers[course][0] * w
+      lightY = markers[course][1] * h + sin(t * 3) * size * 0.006
+      reflection(layer, lightX, lightY, 0.82, paintLight)
+    }
+    reflection(layer, bx, by, 0.79, paintBoat)
+    wakeTrail(layer, view, wake)
+    const pulse =
+      since < 1.6
+        ? [markers[course - 1][0] * w, markers[course - 1][1] * h, since, 1 - ease(since / 1.6)]
+        : [bx, by, 0.19, 0.38 * power]
+    const zoom = 1.082 + 0.014 * sin(t * 0.44) + (final ? 0.095 * ease(since / 3) : 0)
+    seaPlate(view, art.ubin, layer, render, zoom, pan, pulse)
+    whale?.(c)
+    c.save()
+    c.translate(farX, farY)
+    far(c)
+    c.restore()
+    waterline(c, farX, farY, farHeight * 2.44, -1, t, 0.6)
+    if (since < 1.6) {
+      const [x, y] = pulse
+      const f = since / 1.6
+      glow(c, x, y, size * 0.29, '#ff9926', 0.75 * (1 - f) ** 2)
+      for (let i = 0; i < 68; i++) {
+        const dx = (seed(i) - 0.5) * size * 0.36
+        const dy = (0.15 + 0.58 * seed(i + 3)) * size
+        glow(c, x + dx * f, y - dy * f, size * 0.013, '#ffbc3b', 1 - f)
+        oval(c, x + dx * f, y - dy * f, size * 0.0024 * (1 - f), size * 0.004 * (1 - f), '#fffbd2')
+      }
+    }
+    if (!final) {
+      c.save()
+      c.translate(lightX, lightY)
+      paintLight(c)
+      c.restore()
+      ring(
         c,
-        w * dot.u,
-        h * dot.v,
-        size * (0.055 + 0.025 * age),
-        2,
-        'rgba(255,255,255,' + (0.38 - age * 0.25) + ')',
+        lightX,
+        lightY,
+        lightHeight * (0.31 + 0.48 * fract(t * 0.83)),
+        0.45 * (1 - fract(t * 0.83)),
       )
     }
     c.save()
-    c.translate(boatX * w, boatY * h + Math.sin(t * 2) * 4)
-    c.scale(heading ? -1 : 1, 1)
-    sprite(c, art.boat, 0, 0, size * (boatY - 0.32) * 0.53, 0.05 * Math.sin(t * 2))
+    c.beginPath()
+    c.rect(0, 0, w, by + height * 0.014)
+    c.clip()
+    c.translate(bx, by)
+    paintBoat(c)
     c.restore()
+    waterline(c, bx, by, width, face, t, power)
     hint(
-      course === markers.length
-        ? 'Made it to Ubin. Stay for a swim?'
-        : course + ' / 5  ·  Hold to sail to each light',
+      final ? 'Made it to Ubin. Stay for a swim?' : course + ' / 5  ·  Hold to sail to each light',
     )
-  }
-}
-
-export function monsoon() {
-  let fog, ctx, previous
-  return (view) => {
-    const { c, w, h, dt, t, x, y, held, hint } = view
-    cover(view, art.rain, 1, 0.62)
-    if (!fog || fog.width !== w || fog.height !== h) {
-      fog = document.createElement('canvas')
-      fog.width = w
-      fog.height = h
-      ctx = fog.getContext('2d')
-      ctx.filter = 'blur(12px)'
-      cover({ ...view, c: ctx }, art.rain, 1.09, 0.62)
-      ctx.filter = 'none'
-      ctx.fillStyle = '#c9e3ef66'
-      ctx.fillRect(0, 0, w, h)
-      previous = null
-    }
-    ctx.globalCompositeOperation = 'source-over'
-    ctx.globalAlpha = dt * 0.13
-    ctx.fillStyle = '#b6d3e3'
-    ctx.fillRect(0, 0, w, h)
-    ctx.globalAlpha = 1
-    if (held) {
-      ctx.globalCompositeOperation = 'destination-out'
-      ctx.lineWidth = Math.min(w, h) * 0.158
-      ctx.lineCap = 'round'
-      ctx.beginPath()
-      ctx.moveTo(previous?.x ?? x, previous?.y ?? y)
-      ctx.lineTo(x + 0.01, y)
-      ctx.stroke()
-    }
-    previous = held ? { x, y } : null
-    c.drawImage(fog, 0, 0)
-    for (let i = 1; i < 265; i++) {
-      const speed = (i % 9) ** 3 * 0.00024
-      const u = w * (0.5 + 0.5 * Math.sin(i * 97.21)) + 3 * Math.sin(i + t * speed * 23)
-      const v = h * ((i * 0.618 + t * speed) % 1)
-      const r = 1 + (i % 5)
-      oval(c, u, v, r, r * 1.44, '#00335642')
-      oval(c, u, v + r * 0.66, r * 0.7, r * 0.63, '#daf3ff75')
-      oval(c, u - r * 0.32, v - r * 0.62, r * 0.32, r * 0.26, '#fffc')
-    }
-    hint('Draw on the steamed-up window')
-  }
+  })
 }

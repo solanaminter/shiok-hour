@@ -99,16 +99,28 @@ function saloon(swapBays) {
     c.fillText('Pasir Ris', panel + 9, 89)
   }
   c.shadowBlur = 0
-  // Standing commuters silhouetted through the amber glass.
+  // Leave a different mix of seated riders visible behind each group.
+  const passengers = swapBays ?
+    [[214, 99, -3, 'strap'], [340, 109, 5, 'bag'], [582, 95, -2, 'bun']] :
+    [[242, 108, 5, 'bag'], [556, 92, 1, 'strap'], [602, 111, -3, 'bun'], [670, 101, -5, 'bag']]
+  commuters(c, swapBays, passengers)
+  return car
+}
+
+function commuters(c, swapBays, passengers) {
+  c.save()
   c.beginPath()
   const windows = swapBays ? [[194, 77], [281, 82], [553, 62], [623, 65]] :
     [[210, 62], [281, 65], [537, 77], [624, 82]]
   for (const [x, width] of windows) c.roundRect(x, 71, width, 82, 6)
   c.clip()
-  const passengers = swapBays ? [[229, 91, 4], [334, 108, -3], [581, 99, -1], [551, 113, 4]] :
-    [[247, 103, 2], [565, 94, 3], [687, 111, -3]]
   c.globalAlpha = 0.89
-  for (const [x, y, lean] of passengers) {
+  for (const [x, y, lean, pose] of passengers) {
+    c.save()
+    c.translate(x, y)
+    const build = pose === 'bag' ? 0.85 : pose === 'strap' ? 1.1 : 0.92
+    c.scale(build, 1)
+    c.translate(-x, -y)
     const shade = c.createLinearGradient(x - 19, y, x + 18, y)
     shade.addColorStop(0, '#a56733')
     shade.addColorStop(0.18, '#503321')
@@ -123,10 +135,25 @@ function saloon(swapBays) {
     c.quadraticCurveTo(x + 21, y + 16, x + 16, 152)
     c.fill()
     oval(c, x + lean, y, 10, 13, shade, lean * 0.1)
-    if (lean < 0) oval(c, x + 6, y - 10, 6, 6, shade)
-    if (lean === 4) oval(c, x - 11, y + 28, 8, 14, '#282328', 0.14)
+    if (pose === 'bun') oval(c, x + 6, y - 10, 6, 6, shade)
+    if (pose === 'bag') {
+      oval(c, x - 16 * Math.sign(lean), y + 31, 9, 16, '#282328', lean * 0.04)
+      oval(c, x + lean * 2, y + 3, 2.8, 2, shade)
+    }
+    if (pose === 'strap') {
+      c.strokeStyle = shade
+      c.lineWidth = 6
+      c.lineCap = c.lineJoin = 'round'
+      c.beginPath()
+      c.moveTo(x + 10, y + 21)
+      c.lineTo(x + 24, y + 10)
+      c.lineTo(x + 20, 87)
+      c.stroke()
+      oval(c, x + 20, 87, 4.5, 4, shade)
+    }
+    c.restore()
   }
-  return car
+  c.restore()
 }
 
 function rollingStock({ c, t }, nose, rail, car, speed, braking, cars) {
@@ -145,7 +172,7 @@ function rollingStock({ c, t }, nose, rail, car, speed, braking, cars) {
         c.fillRect(start + rib * car * 0.0045, top + height * 0.14, car * 0.002, height * 0.59)
       }
     }
-    c.drawImage(i ? cars[i % 2] : art.mrt, start, top, car * portion, height)
+    c.drawImage(i ? cars.saloons[i % 2] : cars.cab, start, top, car * portion, height)
     end = start - car * 0.009
     c.save()
     c.beginPath()
@@ -167,12 +194,16 @@ function rollingStock({ c, t }, nose, rail, car, speed, braking, cars) {
     if (braking && speed > 0) {
       c.save()
       c.globalCompositeOperation = 'lighter'
-      for (let j = 1; j < 20; j++) {
-        const phase = (t * 4 + j * 0.237) % 1
-        const x = start + car * (0.77 - 0.013 * (j % 9) - phase * 0.19)
-        const y = rail - height * (0.012 + phase * (1 - phase) * (j % 6) * 0.098)
-        c.globalAlpha = (1 - phase) * clamp(speed * 10)
-        oval(c, x, y, car * 0.007, car * 0.0014, '#ffac42', phase - 0.5)
+      for (let j = 0; j < 19; j++) {
+        const seed = j + i * 31
+        const phase = (t * (4 + Math.sin(seed * 7.1)) + seed * 0.382) % 1
+        const axle = i ? (j % 4 ? 0.694 : 0.592) : (j % 3 ? 0.764 : 0.63)
+        const reach = 0.14 + 0.085 * Math.cos(seed * 15.4)
+        const arc = 0.21 + 0.19 * Math.sin(seed * 5.2)
+        const x = start + car * (axle - phase * reach)
+        const y = rail - height * (0.01 + phase * (1 - phase) * arc)
+        c.globalAlpha = (1 - phase) * clamp(speed * 10) * (0.8 + 0.2 * Math.sin(t * 39 + i * 2))
+        oval(c, x, y, car * reach * 0.05, car * 0.0014, j % 4 ? '#ffac42' : '#ffedaa', 0.5 - phase)
       }
       c.restore()
     }
@@ -307,8 +338,16 @@ function crossTraffic(c, traffic, openings, t) {
       c.save()
       c.translate(x, y + 15 * (1 - height))
       c.scale(length, height)
-      bloom(c, -29, 25, 13, 20, '#ff390a63')
-      bloom(c, 35, 23, 13, 17, '#ffd48c52')
+      bloom(c, -3, 14, 55, 8, '#090c19cc')
+      bloom(c, -1, 15, 43, 4, '#080810c2')
+      // Broken reflections drag behind the lamps in the rain.
+      for (const [lamp, tint] of [[-33, '#ff420f'], [36, '#ffda88']]) {
+        bloom(c, lamp, 20, 12, 20, tint + '85')
+        for (let j = 0; j < 5; j++) {
+          const ripple = Math.sin(x * 0.31 + j * 12 + lamp)
+          bloom(c, lamp - 3 + ripple * 4, 16 + j * 3, 18 - j * 2, 1.4, tint + '97')
+        }
+      }
       c.drawImage(car, -50, -21, 100, 42)
       bloom(c, -33, 0, 33, 2.2, '#ff340aa8')
       bloom(c, 37, 1, 23, 2, '#ffdb85aa')
@@ -318,7 +357,14 @@ function crossTraffic(c, traffic, openings, t) {
 }
 
 export function train() {
-  const cars = [saloon(false), saloon(true)]
+  const cab = document.createElement('canvas')
+  cab.width = art.mrt.width
+  cab.height = art.mrt.height
+  const glass = cab.getContext('2d')
+  glass.drawImage(art.mrt, 0, 0)
+  glass.scale(cab.width / 1200, cab.width / 1200)
+  commuters(glass, false, [[267, 110, -4, 'bag'], [651, 106, 2, 'bun']])
+  const cars = { cab, saloons: [saloon(false), saloon(true)] }
   const openings = new Path2D(roadOutline)
   const suv = paint => roadCar(983, 554,
     'M992 567 Q996 560 1003 561 L1034 561 L1052 571 L1071 574 L1072 589 L994 589Z', paint)
@@ -376,9 +422,9 @@ export function train() {
       // Catch the sparks on the wet steel after restoring the foreground rail.
       c.save()
       c.globalCompositeOperation = 'lighter'
-      c.globalAlpha = clamp(speed * 10) * (0.8 + 0.2 * Math.sin(t * 47))
       let axle = front * w - car * 0.35
       for (let i = 0; i < 6 && axle > -car * 0.2; i++, axle -= car * 0.809) {
+        c.globalAlpha = clamp(speed * 10) * (0.7 + 0.3 * Math.sin(t * 47 + i * 2.4))
         bloom(c, axle, rail, car * 0.17, car * 0.035, '#ff6f173f')
         bloom(c, axle, rail + car * 0.002, car * 0.15, car * 0.004, '#ffac47dd')
       }
@@ -391,10 +437,14 @@ export function train() {
     }
     stopLine(view, rail, car, target, stopped, stopped && !hit ? delta : 0)
     if (stopped) {
+      // Score in screen fractions as before. Use a 23 m cab at the final
+      // tracking zoom for distances, independent of the camera's idle sway.
+      const cabLength = car / zoom * (1.08 + clamp(front + 0.1) * 0.14)
+      const metres = (Math.abs(front - target) * w * 23 / cabLength).toFixed(1)
       hint(
         (hit
           ? 'Spot on. Made the last train!'
-          : Math.abs(delta) + ' m ' + (delta < 0 ? 'short' : 'past the stop')) +
+          : metres + ' m ' + (delta < 0 ? 'short' : 'past the stop')) +
           '  ·  Tap to retry',
       )
     } else hint(braking ? 'Braking…' : 'Tap to brake early. Stop at the yellow line.')
@@ -455,12 +505,13 @@ const portalShader = `
     float side = sign(p.x - 766.);
     float flick = pow(max(0., sin(2.24 * time + side)), 28.) * sin(18. * time);
     p.x += side * flick * 6. * mask(p - vec2(766. + 61. * side, 271.), vec2(31., 43.));
-    vec2 eye = p - vec2(765.75 + side * 23.5, 337.);
-    float lid = eye.y + side * eye.x * 0.11 + 0.021 * eye.x * eye.x - 1.5;
-    float squeeze = (1. - smoothstep(7., 15., abs(eye.x))) * blink;
-    p.y += squeeze * clamp(lid * 5., -9., 9.) * max(0., 1. - abs(lid) / 25.);
-    p.x -= mask(eye, vec2(9., 8.)) * (sin(time * 1.44) * 0.7 + reaction * (touch.x - 0.5) * 3.);
     return p;
+  }
+
+  vec3 exposure(vec2 p, float night) {
+    vec2 coord = p / vec2(1200., 670.);
+    coord.y = 1. - coord.y;
+    return mix(texture2D(dayPlate, coord).rgb, texture2D(nightPlate, coord).rgb, night);
   }
 
   void main() {
@@ -483,11 +534,27 @@ const portalShader = `
     // Let the stars slide against the roof line as the camera tracks in.
     float sky = mask(p - vec2(605., 56.), vec2(265., 124.));
     p.x += sky * 9. * sin(time * 0.21);
-    vec2 coord = pose(p) / vec2(1200., 670.);
-    coord.y = 1. - coord.y;
+    p = pose(p);
     float feather = .003 + .073 * face;
     float night = mix(toNight, 1. - toNight, smoothstep(-feather, feather, edge));
-    vec3 rgb = mix(texture2D(dayPlate, coord).rgb, texture2D(nightPlate, coord).rgb, night);
+    float side = sign(p.x - 766.);
+    vec2 eye = p - vec2(765.75 + side * 23.5, 337.);
+    float gaze = sin(time * 1.44) * 0.7 + reaction * (touch.x - 0.5) * 3.;
+    vec3 rgb = exposure(p - vec2(mask(eye, vec2(9., 8.)) * gaze, 0.), night);
+    if (blink > 0. && abs(eye.x) < 16. && abs(eye.y) < 17.) {
+      // The upper lid travels farther than the lower one. Reveal fur
+      // from above/below the socket, leaving the iris at its full size.
+      float seam = 2.3 - side * eye.x * .14 - .019 * eye.x * eye.x;
+      float curve = min(1., eye.x * eye.x / 169.);
+      float upper = mix(-10.8 + 9. * curve - side * eye.x * .14, seam, blink);
+      float lower = mix(10. - 10. * curve - side * eye.x * .14, seam, blink);
+      float cover = max(upper - eye.y, eye.y - lower);
+      float lid = (1. - smoothstep(10., 15., length(eye))) * smoothstep(0., .38, blink);
+      float furY = eye.y < seam ? 326. - cover * .74 : 347. + cover * .8;
+      vec3 fur = exposure(vec2(p.x - side * cover * .38, furY), night);
+      fur *= 1. - .55 * exp(-.52 * cover * cover) - .29 * exp(-.03 * cover * cover);
+      rgb = mix(rgb, fur, lid * smoothstep(-1.1, .2, cover));
+    }
     vec3 flame = mix(vec3(1., .51, .21), vec3(.25, .73, 1.), toNight);
     vec3 glow = flame * wave * (0.4 + 0.23 * ripple);
     glow += vec3(1., .94, .78) * exp(-abs(edge) * 615.) * 1.38;
@@ -516,6 +583,31 @@ function litFlats(c, scale) {
     bloom(c, x, y, 10, 8, '#ff932b45')
   })
   c.restore()
+}
+
+// Mute the bulbs already painted into the common daylight buildings.
+function daylightPlate() {
+  const plate = document.createElement('canvas')
+  plate.width = art.day.width
+  plate.height = art.day.height
+  const c = plate.getContext('2d')
+  c.drawImage(art.day, 0, 0)
+  const scale = plate.width / 1200
+  c.scale(scale, plate.height / 670)
+  c.filter = 'blur(' + 1.65 * scale + 'px)'
+  c.fillStyle = '#303640e9'
+  for (const [x, y] of [[666, 208], [666, 221], [666, 234], [666, 247], [666, 260],
+    [666, 273], [666, 286], [711, 220], [701, 230], [700, 253], [700, 267], [701, 290],
+    [812, 206], [812, 233], [814, 248], [864, 202], [864, 215], [864, 244], [864, 258],
+    [862, 274], [905, 176], [904, 224], [946, 171], [945, 257], [980, 255]]) {
+    c.fillRect(x - 4, y - 3.6, 8, 7.2)
+  }
+  for (const [x, y] of [[56, 363], [83, 363], [105, 362], [154, 365], [304, 360],
+    [349, 357], [366, 357], [413, 361], [470, 361], [491, 360], [894, 371],
+    [924, 363], [958, 360], [976, 358], [987, 364], [1018, 363]]) {
+    oval(c, x, y, 7.4, 5.6, '#494d4cd6')
+  }
+  return plate
 }
 
 // Regrade the night exposure once, before either renderer samples it.
@@ -596,10 +688,10 @@ function moonlitPlate() {
   return plate
 }
 
-function portal(renderer, moonlit) {
+function portal(renderer, daylight, moonlit) {
   const scene = new THREE.Scene()
   const camera = new THREE.Camera()
-  const dayPlate = new THREE.Texture(art.day)
+  const dayPlate = new THREE.CanvasTexture(daylight)
   const nightPlate = new THREE.CanvasTexture(moonlit)
   dayPlate.needsUpdate = nightPlate.needsUpdate = true
   const uniforms = {
@@ -641,32 +733,59 @@ function portal(renderer, moonlit) {
   return draw
 }
 
-function paintCat(c, plate, crop, blink) {
+function paintCat(c, plate, crop, blink, lids) {
   c.drawImage(plate, ...crop)
   if (!blink) return
-  // Apply the same blink on both sides of a crossing wave. Compress the
-  // entire eye between its lids, with a falloff toward either corner.
+  // Clip the fur to the two curving lids, keeping the pupil stationary.
   c.save()
   c.translate(crop[0], crop[1])
   c.scale(crop[2] / 1200, crop[3] / 670)
   const sx = plate.width / 1200
   const sy = plate.height / 670
-  for (const center of [742, 789]) {
-    for (let i = -14; i < 14; i += 2) {
-      const x = center + i
-      const squeeze = blink * (1 - ((i + 1) / 14) ** 2) * 8
-      const slice = (y, h, top, height) =>
-        c.drawImage(plate, x * sx, y * sy, 2 * sx, h * sy, x, top, 2, height)
-      slice(314, 14, 314, 14 + squeeze)
-      slice(328, 18, 328 + squeeze, 18 - 2 * squeeze)
-      slice(346, 14, 346 - squeeze, 14 + squeeze)
+  const patch = lids.getContext('2d')
+  c.globalAlpha = clamp(blink * 3)
+  for (const side of [-1, 1]) {
+    const center = 765.75 + side * 23.5
+    patch.clearRect(0, 0, lids.width, lids.height)
+    patch.save()
+    patch.scale(3, 3)
+    patch.translate(16 - center, 16 - 337)
+    for (const upper of [true, false]) {
+      patch.save()
+      const rim = new Path2D()
+      for (let x = -13; x <= 13; x++) {
+        const curve = x * x / 169
+        const open = upper ? -10.8 + 9 * curve : 10 - 10 * curve
+        const closed = 2.3 - 0.019 * x * x
+        rim.lineTo(center + x, 337 - side * x * 0.14 + mix(open, closed, blink))
+      }
+      const lid = new Path2D(rim)
+      lid.lineTo(center + 13, upper ? 321 : 353)
+      lid.lineTo(center - 13, upper ? 321 : 353)
+      patch.clip(lid)
+      patch.drawImage(plate, (center - 13) * sx, (upper ? 314 : 347) * sy, 26 * sx, 13 * sy,
+        center - 13, upper ? 321 : 332, 26, 21)
+      patch.lineWidth = 2
+      patch.strokeStyle = '#321908db'
+      patch.shadowBlur = 7
+      patch.shadowColor = '#2a1309'
+      patch.stroke(rim)
+      patch.restore()
     }
+    const fade = patch.createRadialGradient(center, 337, 9, center, 337, 13)
+    fade.addColorStop(0, '#000')
+    fade.addColorStop(1, '#0000')
+    patch.globalCompositeOperation = 'destination-in'
+    patch.fillStyle = fade
+    patch.fillRect(center - 16, 321, 32, 32)
+    patch.restore()
+    c.drawImage(lids, center - 16, 321, 32, 32)
   }
   c.restore()
 }
 
-function paintPortal({ c, w, h }, crop, u, v, night, radius, blink, moonlit) {
-  paintCat(c, night ? art.day : moonlit, crop, blink)
+function paintPortal({ c, w, h }, crop, u, v, night, radius, blink, daylight, moonlit, lids) {
+  paintCat(c, night ? daylight : moonlit, crop, blink, lids)
   c.save()
   c.beginPath()
   c.arc(u * w, v * h, radius, 0, tau)
@@ -683,7 +802,7 @@ function paintPortal({ c, w, h }, crop, u, v, night, radius, blink, moonlit) {
   c.stroke()
   c.shadowBlur = 0
   c.clip()
-  paintCat(c, night ? moonlit : art.day, crop, blink)
+  paintCat(c, night ? moonlit : daylight, crop, blink, lids)
   c.restore()
 }
 
@@ -704,6 +823,20 @@ function skyLights({ c, t, w, h }, crop, night, u, v, radius) {
     c.lineTo(left + width * x / 1200, top + height * y / 670)
   }
   c.clip()
+  // Restore the crescent above the eastern flats when the portrait crop
+  // leaves the original moon (356, 192) entirely outside the frame.
+  if (left + width * 370 / 1200 < 0) {
+    c.save()
+    c.translate(left + width * 808 / 1200, top + height * 109 / 670)
+    c.scale(height / 670, height / 670)
+    bloom(c, 0, 0, 34, 34, '#c6ddff35')
+    c.beginPath()
+    c.arc(0, 0, 11, 1.26, 4.58)
+    c.bezierCurveTo(-8, -5, -6, 7, 3.36, 10.47)
+    c.fillStyle = '#fff7deed'
+    c.fill()
+    c.restore()
+  }
   for (let i = 0; i < 97; i++) {
     const x = left + width * (0.54 + 0.212 * Math.sin(i * 649 + t * 0.002))
     const y = top + height * (0.13 + 0.12 * Math.cos(i * 367))
@@ -717,6 +850,7 @@ function skyLights({ c, t, w, h }, crop, night, u, v, radius) {
   if (streak < 1) {
     const x = left + width * (0.72 - 0.3 * streak)
     const y = top + height * (0.02 + 0.23 * streak)
+    c.filter = 'blur(' + height * c.getTransform().a * 0.00145 + 'px)'
     c.translate(x, y)
     c.rotate(Math.atan2(-0.077 * height, 0.1 * width))
     c.scale(height, height)
@@ -742,8 +876,11 @@ function skyLights({ c, t, w, h }, crop, night, u, v, radius) {
 
 export function nightfall() {
   const renderer = makeRenderer()
+  const daylight = daylightPlate()
   const moonlit = moonlitPlate()
-  const effect = renderer && portal(renderer, moonlit)
+  const lids = document.createElement('canvas')
+  lids.width = lids.height = 96
+  const effect = renderer && portal(renderer, daylight, moonlit)
   let night = false
   let transition = 1
   let u = 0.5
@@ -772,7 +909,7 @@ export function nightfall() {
     )
     if (effect && !renderer.getContext().isContextLost()) {
       effect(view, crop, u, v, night, radius, blink, pulse)
-    } else paintPortal(view, crop, u, v, night, radius, blink, moonlit)
+    } else paintPortal(view, crop, u, v, night, radius, blink, daylight, moonlit, lids)
     skyLights(view, crop, night, u, v, radius)
     c.save()
     c.globalCompositeOperation = 'lighter'
@@ -856,6 +993,30 @@ function tray({ c, w, h }, edge) {
   layer(0.529, '#153c3d')
   layer(0.52, brass)
   layer(0.517, '#211912')
+  // Inset wells in the wood, with the upper lip shading the empty seat.
+  c.translate(0, 0.006)
+  c.scale(1 / 3, 1 / 3)
+  const recess = c.createLinearGradient(0, -0.49, 0, 0.49)
+  recess.addColorStop(0, '#0b0807')
+  recess.addColorStop(0.18, '#291912')
+  recess.addColorStop(0.85, '#362117')
+  recess.addColorStop(1, '#4b3021')
+  const inset = c.createLinearGradient(-0.49, 0, 0.49, 0)
+  inset.addColorStop(0, '#080605ce')
+  inset.addColorStop(0.16, '#08060500')
+  inset.addColorStop(0.91, '#08060500')
+  inset.addColorStop(1, '#08060557')
+  for (let i = 0; i < 9; i++) {
+    c.save()
+    c.translate(i % 3 - 1, Math.floor(i / 3) - 1)
+    c.beginPath()
+    c.roundRect(-0.49, -0.49, 0.98, 0.98, 0.05)
+    c.fillStyle = recess
+    c.fill()
+    c.fillStyle = inset
+    c.fill()
+    c.restore()
+  }
   c.restore()
 }
 
@@ -889,11 +1050,13 @@ function porcelain(texture, tile) {
       seated: { value: 0 },
       shine: { value: 0 },
       alignment: { value: 0 },
+      caster: { value: new THREE.Vector3() },
     },
     vertexShader: `
-      varying vec3 local, facing, eye;
+      varying vec3 local, facing, eye, trayPoint;
       void main() {
         local = position;
+        trayPoint = (modelMatrix * vec4(position, 1.)).xyz;
         // Interpolate one continuous quarter-round normal across the
         // extruded lip instead of lighting each flat bevel facet.
         vec2 rim = position.xy - clamp(position.xy, -.427, .427);
@@ -908,7 +1071,8 @@ function porcelain(texture, tile) {
       uniform sampler2D photo;
       uniform vec2 offset;
       uniform float focus, shine, time, seated, alignment;
-      varying vec3 local, facing, eye;
+      uniform vec3 caster;
+      varying vec3 local, facing, eye, trayPoint;
       void main() {
         // At reveal, each tile samples its true extent in the photograph.
         vec2 uv = local.xy / mix(.972, 1., alignment) + .5;
@@ -937,6 +1101,15 @@ function porcelain(texture, tile) {
         rgb = mix(rgb, vec3(.012,.095,.094), seated * groove * .86);
         rgb = mix(rgb, vec3(.51,.98,.81), seated * lip * (1. - smoothstep(.041,.05,rim)) * .96);
         rgb += vec3(.08, .045, .01) * focus * edge;
+        // The lower moving tile is above the tray's shadow plane. Project
+        // the upper piece onto its tilted face as the two pass each other.
+        if (caster.z > 0.) {
+          float gap = max(0., caster.z - trayPoint.z);
+          vec2 d = trayPoint.xy - caster.xy - gap * vec2(.13, -.19);
+          float edgeDist = max(abs(d.x), abs(d.y));
+          float shadow = 1. - smoothstep(.39, .54 + gap * .09, edgeDist);
+          rgb *= 1. - shadow * .73 * smoothstep(.0, .18, gap);
+        }
         gl_FragColor = vec4(rgb, 1.);
       }`,
   })
@@ -969,6 +1142,7 @@ function puzzleWorld(renderer) {
     camera.aspect = w / h
     camera.fov = 2 * Math.atan(1.5 * h / (edge * distance)) * 180 / Math.PI
     camera.updateProjectionMatrix()
+    const caster = positions.reduce((high, pose) => pose.lift > high.lift ? pose : high)
     for (const pose of positions) {
       const { id, x, y, lift, focus, arc } = pose
       const mesh = tiles[id]
@@ -980,6 +1154,8 @@ function puzzleWorld(renderer) {
       uniforms.seated.value = pose.seated
       uniforms.shine.value = pose.shine
       uniforms.time.value = t
+      const underneath = lift > 0 && lift < caster.lift && arc < 0
+      uniforms.caster.value.set(caster.x, -caster.y, underneath ? caster.lift : 0)
       const shadow = shadows[id]
       shadow.position.set(x + lift * 0.23, -y - lift * 0.3, 0.016)
       shadow.material.opacity = clamp(lift * 4) * 0.65
@@ -1009,9 +1185,9 @@ function paintTiles(view, positions, edge, alignment) {
     const { id, lift, focus, seated } = pose
     c.save()
     tileOutline(view, pose, cell)
-    c.shadowColor = '#000c'
-    c.shadowBlur = cell * 0.1
-    c.shadowOffsetY = lift * cell * 0.21
+    c.shadowColor = lift > 0.4 ? '#140908ef' : '#000c'
+    c.shadowBlur = cell * 0.085
+    c.shadowOffsetY = lift * cell * 0.16
     c.fillStyle = focus > 0.1 ? '#ffdb69' : '#af7e46'
     c.fill()
     c.shadowBlur = c.shadowOffsetY = 0
@@ -1030,6 +1206,32 @@ function paintTiles(view, positions, edge, alignment) {
     }
     c.restore()
   }
+}
+
+// Once the camera is square, use a single photograph throughout the
+// enlargement. Only the recessed joints and celadon inlays dissolve.
+function revealPhoto(c, left, top, edge, reveal) {
+  c.drawImage(art.katong, left, top, edge, edge)
+  if (reveal === 1) return
+  c.save()
+  c.translate(left, top)
+  c.scale(edge / 3, edge / 3)
+  c.globalAlpha = 1 - reveal
+  const joints = new Path2D()
+  const inlays = new Path2D()
+  joints.rect(0, 0, 3, 3)
+  for (let i = 0; i < 9; i++) {
+    const x = i % 3
+    const y = Math.floor(i / 3)
+    joints.roundRect(x + 0.068, y + 0.068, 0.864, 0.864, 0.024)
+    inlays.roundRect(x + 0.045, y + 0.045, 0.91, 0.91, 0.041)
+  }
+  c.fillStyle = '#0e2421e8'
+  c.fill(joints, 'evenodd')
+  c.lineWidth = 0.02
+  c.strokeStyle = '#82facff5'
+  c.stroke(inlays)
+  c.restore()
 }
 
 export function puzzle() {
@@ -1110,17 +1312,15 @@ export function puzzle() {
       pose.focus = alignment === 1 ? 0 : mix(pose.focus, selected, 1 - Math.exp(-dt * 18))
       pose.arc = pose.over ? arc : -arc
       pose.x = mix(pose.fromX ?? pose.x, i % 3 - 1, ease) + pose.arc * 0.17
-      pose.y = mix(pose.fromY ?? pose.y, Math.floor(i / 3) - 1, ease) - pose.arc * 0.2 - pose.focus * 0.066
-      pose.lift = arc * (pose.over ? 0.92 : 0.36) + pose.focus * 0.39
+      const row = Math.floor(i / 3) - 1
+      const topRow = row === -1
+      pose.y = mix(pose.fromY ?? pose.y, row, ease) - pose.arc * 0.2 - pose.focus * (topRow ? 0 : 0.066)
+      pose.lift = arc * (pose.over ? 0.92 : 0.36) + pose.focus * (topRow ? 0.2 : 0.39)
       pose.seated = pose.id === i ? clamp((progress - 0.85) / 0.15) * (1 - pose.focus) : 0
       pose.shine = elapsed < 0.95 ? elapsed * 3.1 - 0.9 : (t % 5) * 2.2 - i % 3 - Math.floor(i / 3) * 0.3 - 0.3
     })
-    if (reveal < 1) draw(view, poses, edge, alignment)
-    if (reveal > 0) {
-      c.globalAlpha = reveal
-      c.drawImage(art.katong, left, top, edge, edge)
-      c.globalAlpha = 1
-    }
+    if (reveal > 0) revealPhoto(c, left, top, edge, reveal)
+    else draw(view, poses, edge, alignment)
     c.globalCompositeOperation = 'lighter'
     const glint = (t % 4.8) * 0.61
     if (glint < 1) {
@@ -1163,6 +1363,26 @@ const silks = [
   ['#8a0c1f', '#ec332a', '#ff9762'],
 ]
 
+// Fine slubs and crossed gilt threads break up the long highlights. The
+// repeat is fixed in the cloth as its attachment point moves.
+function silkWeave() {
+  const swatch = document.createElement('canvas')
+  swatch.width = swatch.height = 48
+  const c = swatch.getContext('2d')
+  c.globalAlpha = 0.5
+  for (let i = 0; i < 48; i += 2) {
+    c.fillStyle = '#6817172b'
+    c.fillRect(i, 0, 0.8, 48)
+    c.fillStyle = '#ffe5a42b'
+    c.fillRect(0, i, 48, 0.8)
+  }
+  for (let i = 0; i < 460; i++) {
+    c.fillStyle = i % 2 ? '#5d15184f' : '#ffe4a667'
+    c.fillRect(24 + 24 * Math.sin(i * 17), 24 + 24 * Math.cos(i * 113), 1, 1.5)
+  }
+  return c.createPattern(swatch, 'repeat')
+}
+
 // A continuous band of light follows the curved silk. Shade along its
 // descent so the sheen can roll from one hem to the other on each fold.
 function silkBand(c, points, tint, offset, width, opacity) {
@@ -1188,9 +1408,10 @@ function silkBand(c, points, tint, offset, width, opacity) {
   }
   c.fillStyle = shade
   c.fill(path)
+  return path
 }
 
-function streamer({ c, w, h, t }, path, span, angle, index) {
+function streamer({ c, w, h, t }, path, span, angle, index, weave) {
   const colors = silks[index]
   const side = index - 2
   const root = path[0]
@@ -1205,6 +1426,7 @@ function streamer({ c, w, h, t }, path, span, angle, index) {
   const shoulder = drift(0.36)
   const bend = drift(0.71)
   const tip = drift(1)
+  const pull = Math.min(1, Math.hypot(shoulder, bend, tip) * 0.6)
   const stretch = length + 0.28 * Math.tanh((path[lag].y - root.y) * h / span)
   const wind = 0.34 * Math.sin(t * 0.89) - 0.23
   const attach = side * 0.028
@@ -1230,19 +1452,24 @@ function streamer({ c, w, h, t }, path, span, angle, index) {
     const after = points[Math.min(segments, i + 1)]
     const rot = Math.atan2(after.y - before.y, after.x - before.x)
     const s = i / segments
-    const twist = s * (11.2 + side * 0.5) - t * 4.2 + side * 0.93 + 0.38 * Math.sin(rot)
+    const twist = s * (12.4 + side * 0.5 + 5 * pull) - t * 4.2 + side * 0.93 + 0.38 * Math.sin(rot)
     const face = Math.sin(twist)
-    const taper = (1 - 0.44 * s) * (1 - 0.93 * s ** 12)
-    const width = (index % 2 ? 0.013 : 0.021) * span * Math.hypot(0.24, face) * taper
+    const taper = (1 - (0.5 + 0.16 * pull) * s) * (1 - s ** 7)
+    const width = (index % 2 ? 0.013 : 0.021) * span * Math.hypot(0.17, face) * taper
     points[i].dx = Math.sin(rot) * width
     points[i].dy = -Math.cos(rot) * width
     points[i].roll = Math.cos(twist)
     points[i].light = 0.5 + 0.5 * Math.sin(twist + rot - 0.68)
   }
-  silkBand(c, points, colors[0], 0, 1, p => 0.9 - 0.38 * p.light)
+  const outline = silkBand(c, points, colors[0], 0, 1, p => 0.9 - 0.38 * p.light)
   silkBand(c, points, colors[1], 0.1, 0.89, p => 0.4 + 0.58 * p.light)
   silkBand(c, points, colors[2], 0.4, 0.56, p => 0.12 + 0.37 * p.light ** 2)
-  silkBand(c, points, '#fff1b2', 0.68, 0.14, p => 0.05 + 0.68 * p.light ** 5)
+  silkBand(c, points, '#fff1b2', 0.68, 0.14, p => 0.05 + 0.53 * p.light ** 5)
+  const direction = Math.atan2(points[0].x - points.at(-1).x, points.at(-1).y - points[0].y)
+  weave.setTransform(new DOMMatrix().translate(points[0].x, points[0].y)
+    .rotate(direction * 180 / Math.PI).scale(span / 390))
+  c.fillStyle = weave
+  c.fill(outline)
 }
 
 // Open the alpha mask once to shed fine loose threads around the feathers.
@@ -1262,7 +1489,39 @@ function cleanSilk() {
   for (const [x, y] of offsets) c.drawImage(core, x, y)
   c.globalCompositeOperation = 'source-in'
   c.drawImage(image, 0, 0)
-  return silk
+  // Prefilter the high-contrast edges once, before sampling oblique strips.
+  const fabric = document.createElement('canvas')
+  fabric.width = image.width / 2
+  fabric.height = image.height / 2
+  const cloth = fabric.getContext('2d')
+  cloth.imageSmoothingQuality = 'high'
+  cloth.filter = 'blur(0.55px)'
+  cloth.drawImage(silk, 0, 0, fabric.width, fabric.height)
+  return fabric
+}
+
+// Bank into the sun: transmit honey light through the raised silk and
+// shade the opposite wing. Composite inside the filtered alpha mask.
+function lightWings(fabric, surface, bank, t) {
+  const { width, height } = fabric
+  const c = surface.getContext('2d')
+  c.globalCompositeOperation = 'copy'
+  c.drawImage(fabric, 0, 0)
+  c.globalCompositeOperation = 'source-atop'
+  const turn = bank + Math.sin(t * 4.6) * 0.1
+  const glow = c.createLinearGradient(0, height * 0.23, width, height * 0.47)
+  glow.addColorStop(0, 'rgba(255,206,113,' + (0.11 + Math.max(0, turn) * 0.35) + ')')
+  glow.addColorStop(0.42, '#ffb24100')
+  glow.addColorStop(0.56, '#ffb24100')
+  glow.addColorStop(1, 'rgba(255,206,113,' + (0.1 + Math.max(0, -turn) * 0.35) + ')')
+  c.fillStyle = glow
+  c.fillRect(0, 0, width, height)
+  const shade = c.createLinearGradient(0, 0, width, 0)
+  shade.addColorStop(0, 'rgba(79,15,32,' + Math.max(0, -turn) * 0.26 + ')')
+  shade.addColorStop(0.5, '#4f0f2000')
+  shade.addColorStop(1, 'rgba(79,15,32,' + Math.max(0, turn) * 0.26 + ')')
+  c.fillStyle = shade
+  c.fillRect(0, 0, width, height)
 }
 
 function wingProfile(t, span, bank, angle) {
@@ -1302,6 +1561,7 @@ function wingProfile(t, span, bank, angle) {
 
 function phoenix(c, image, { offsets, height }) {
   const strips = offsets.length - 1
+  c.imageSmoothingQuality = 'medium'
   for (let i = 0; i < strips; i++) {
     const { x, y } = offsets[i]
     const width = offsets[i + 1].x - x
@@ -1314,7 +1574,7 @@ function phoenix(c, image, { offsets, height }) {
   }
 }
 
-function bridle({ c, w, h }, X, Y, span, angle, profile) {
+function bridle({ c, w, h }, X, Y, span, angle, profile, tension) {
   // Lash to the flexed spars. The knot hangs toward the ground while the
   // two attachment points bank with the silk.
   const knotX = X + span * (0.035 - 0.064 * Math.sin(angle))
@@ -1323,7 +1583,9 @@ function bridle({ c, w, h }, X, Y, span, angle, profile) {
   c.save()
   c.beginPath()
   c.moveTo(w * 0.58, h)
-  c.quadraticCurveTo(knotX + w * 0.04, mix(knotY, h, 0.55), knotX, knotY)
+  const slack = (1 - tension) * 0.6
+  const controlX = mix((w * 0.58 + knotX) / 2, knotX + w * 0.04, slack)
+  c.quadraticCurveTo(controlX, mix(knotY, h, 0.5 + 0.05 * slack), knotX, knotY)
   for (const side of [-1, 1]) {
     const spar = profile.offsets[(profile.offsets.length - 1) / 2 + side * 7]
     const x = X + spar.x * Math.cos(angle) - spar.y * Math.sin(angle)
@@ -1346,7 +1608,9 @@ function bridle({ c, w, h }, X, Y, span, angle, profile) {
 
 export function kite() {
   const history = []
-  const silk = cleanSilk()
+  const fabric = cleanSilk()
+  const silk = fabric.cloneNode()
+  const weave = silkWeave()
   let u = 0.52
   let v = 0.35
   let bank = 0
@@ -1382,13 +1646,15 @@ export function kite() {
     if (history[0]?.t === t) history.shift()
     history.unshift({ t, x: rootX / w, y: rootY / h })
     const path = tailPath(history, t)
-    for (let i = 0; i < silks.length; i++) streamer(view, path, span, angle, i)
+    for (let i = 0; i < silks.length; i++) streamer(view, path, span, angle, i, weave)
+    lightWings(fabric, silk, bank, t)
     c.save()
     c.translate(X, Y)
     c.rotate(angle)
     phoenix(c, silk, profile)
     c.restore()
-    bridle(view, X, Y, span, angle, profile)
+    const tension = clamp(Math.abs(path[0].x - path[40].x) * w / span + Math.abs(bank) * 0.62)
+    bridle(view, X, Y, span, angle, profile, tension)
     c.save()
     c.globalCompositeOperation = 'lighter'
     const sunX = crop[0] + crop[2] * 0.326

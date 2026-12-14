@@ -33,7 +33,7 @@ export const scenes = [
     tag: 'One brake. One shot at the perfect stop.',
     verb: 'Drive the MRT',
     create: train,
-    art: ['train', 'mrt'],
+    art: ['train', 'mrt', 'viaduct'],
     music: 'dusk',
   },
   {
@@ -102,7 +102,7 @@ export const scenes = [
     tag: 'Let the wind take it from here.',
     verb: 'Fly a kite',
     create: kite,
-    art: ['kite'],
+    art: ['kite', 'barrage', 'phoenix'],
     music: 'dusk',
   },
   {

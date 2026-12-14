@@ -81,3 +81,62 @@ export function breeze(scene, time, rider) {
   swarm.frustumCulled = false
   scene.add(swarm)
 }
+
+// Wind carries fallen petals off the verge. A passing wheel kicks them up,
+// then gravity and drag carry them back down behind the rider.
+export function petals(scene, time, rider) {
+  const petals = new T.InstancedBufferGeometry()
+  const verts = []
+  for (let i = 0; i < 10; i++) {
+    for (const a of [i, i + 1]) {
+      const angle = a * Math.PI * 0.2
+      const tip = Math.sin(angle)
+      verts.push(Math.cos(angle) * (0.57 + tip * 0.16), 0.22 + 0.28 * tip * tip, tip)
+    }
+    verts.push(0, 0, 0)
+  }
+  const random = randomSequence(492)
+  const seeds = []
+  for (let s = 0; s < length; s += 0.23) {
+    const frame = at(s)
+    const p = frame.center.addScaledVector(frame.right, random() * 5 - 2.5)
+    seeds.push(p.x, p.y, p.z, random())
+  }
+  petals.setAttribute('position', new T.Float32BufferAttribute(verts, 3))
+  petals.setAttribute('seed', new T.InstancedBufferAttribute(new Float32Array(seeds), 4))
+  petals.instanceCount = seeds.length / 4
+  const mat = new T.ShaderMaterial({
+    uniforms: { time, cyclist: { value: rider.position } },
+    side: T.DoubleSide,
+    vertexShader: `
+      attribute vec4 seed;
+      uniform float time;
+      uniform vec3 cyclist;
+      varying vec3 color;
+      mat2 spin(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
+      void main(){
+        float d=distance(seed.xyz,cameraPosition);
+        if(d>23.){gl_Position=vec4(2.,2.,2.,1.);return;}
+        float phase=seed.w*137.;
+        float gust=time*(1.+seed.w)+phase;
+        float lift=1.-smoothstep(.0,4.,distance(cyclist,seed.xyz));
+        float height=.05+pow(.5+.5*sin(gust*.65),4.)*(.5+1.7*seed.w)+lift*lift*1.2;
+        vec3 p=position;
+        p.yz=spin(gust*1.62)*p.yz;
+        p.xy=spin(phase+gust)*p.xy;
+        p.xz=spin(gust+height)*p.xz;
+        p*=(.023+.033*seed.w)*(1.-smoothstep(12.,23.,d))*smoothstep(.5,1.2,d);
+        color=seed.w>.7?vec3(1.36,.27,.22):vec3(1.9,.98,.27);
+        if(seed.w<.34)color=vec3(1.42,1.38,1.07);
+        color*=.8+.28*position.z+.13*cos(phase);
+        vec3 center=seed.xyz+vec3((lift+.3)*sin(gust),height,.48*cos(gust));
+        gl_Position=projectionMatrix*viewMatrix*vec4(center+p,1.);
+      }`,
+    fragmentShader: `
+      varying vec3 color;
+      void main(){gl_FragColor=vec4(color,1.);}`,
+  })
+  const drifting = new T.Mesh(petals, mat)
+  drifting.frustumCulled = false
+  scene.add(drifting)
+}

@@ -14,6 +14,8 @@ export function lens(renderer, scene, camera, rider, water, shadow) {
   const matte = new T.MeshBasicMaterial({ color: 0x000000, side: T.DoubleSide })
   const light = new T.OrthographicCamera(-4, 4, 4, -4, 0.1, 35)
   light.layers.set(1)
+  const canopy = new T.OrthographicCamera(-24, 24, 24, -24, 0.1, 106)
+  canopy.layers.set(3)
   rider.traverse((object) => object.layers.enable(1))
   const pass = new T.ShaderMaterial({
     depthTest: false,
@@ -86,6 +88,14 @@ export function lens(renderer, scene, camera, rider, water, shadow) {
     renderer.render(scene, light)
     scene.overrideMaterial = null
     shadow.matrix.multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse)
+
+    // A second, wider depth map catches the wind-swept foliage and railing
+    // shadows without sacrificing the fine silhouette of the wheels.
+    canopy.position.copy(rider.position).addScaledVector(water.sun, 68)
+    canopy.lookAt(rider.position)
+    renderer.setRenderTarget(shadow.surroundings)
+    renderer.render(scene, canopy)
+    shadow.surroundingsMatrix.multiplyMatrices(canopy.projectionMatrix, canopy.matrixWorldInverse)
 
     // A reflected camera shares the real lens, including the cyclist's bank.
     // Only the architecture, birds and sky occupy layer two.

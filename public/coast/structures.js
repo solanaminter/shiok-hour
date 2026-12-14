@@ -150,7 +150,7 @@ function promenade(scene, mats, foliage, crag, { surface, occlusion }) {
         // Follow the falling contours with broken granite ledges and sea
         // hibiscus. These thickets stay visible from across the reservoir.
         const slope = center.y - surface(station, side * (dry - 1)).y
-        const depth = Math.min(dry - 3.5, 1 + slope * 0.64)
+        const depth = Math.min(dry - 4.8, 1 + slope * 0.64)
         if (slope > 1.2 && depth > 0) {
           const density = 0.6 + 0.4 * Math.cos(station * 0.38 + side)
           for (let j = 0; j < 5; j++) {
@@ -160,8 +160,9 @@ function promenade(scene, mats, foliage, crag, { surface, occlusion }) {
             if (root.y < 0.1) continue
             const size = 0.59 + grove() * density * 1.63
             if (j === 0 || grove() < 0.23) {
-              stone(d, x, size, '#776950', d)
-              stone(d + 0.7 * size, x, size * 0.66, '#91846d', d * 2)
+              const radius = Math.min(size, (x - 3.3) * 0.55)
+              stone(d, x, radius, '#776950', d)
+              stone(d + 0.7 * radius, x, radius * 0.66, '#91846d', d * 2)
             } else {
               occlusion.shade(d, side * x, size * 1.65)
               root.y += size * 0.14

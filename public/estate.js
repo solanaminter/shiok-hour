@@ -939,24 +939,36 @@ function playground(plate, night, portrait) {
   bloom(c, 172, 235, 95, 79, '#14220694')
   bloom(c, 502, 203, 86, 68, '#0f1906bc')
   c.restore()
-  // Concrete piers, cast shadow and the folded return of the slide.
-  bloom(c, 336, 340, 244, 27, '#060926e0')
-  for (const x of [188, 325, 425, 522]) {
-    oval(c, x - 36, 345, 46, 7, '#060d23a3', -0.11)
-    bloom(c, x, 340, 40, 12, '#030716f5')
+  bloom(c, 336, 340, 244, 25, '#060926bc')
+  // Contact at the actual foot of each pier and slide. The broad
+  // shadows run across the mat, away from the break in the trees.
+  for (const [x, y, halfWidth] of [[207, 339, 43], [325, 339, 11], [415, 344, 42], [523, 345, 17]]) {
+    oval(c, x - 28, y + 5, halfWidth + 27, 6, '#050d21ba', -0.09)
+    bloom(c, x, y, halfWidth * 1.7, 14, '#020716')
+    oval(c, x, y + 1, halfWidth + 3, 4, '#020412')
   }
   for (const x of [214, 319, 437]) {
-    c.fillStyle = '#3b4049'
+    const pier = c.createLinearGradient(x, 204, x, 339)
+    pier.addColorStop(0.33, '#21232e')
+    pier.addColorStop(0.69, '#858070')
+    pier.addColorStop(1, '#242435')
+    c.fillStyle = pier
     c.fillRect(x, 204, 12, 135)
-    c.fillStyle = '#a99e8b'
-    c.fillRect(x, 204, 4, 135)
+    c.fillStyle = '#cec5ad82'
+    c.fillRect(x, 245, 4, 87)
+    c.fillStyle = '#22202a'
+    c.fillRect(x - 3, 333, 18, 7)
   }
   shape('M378 344 L518 171 L545 178 L406 345 Z', '#666668')
   shape('M381 345 L536 178 L575 220 L452 343 Z', '#c1b69e')
   shape('M391 345 L533 195 L550 232 L450 338 Z', '#8f371e')
   shape('M510 208 H589 L537 320 L537 346 H510 Z', '#524744')
-  shape('M510 208 H537 V342 H510 Z', '#a38f7c')
-  shape('M117 175 L175 200 L204 287 L249 339 L183 340 L150 291 Z', '#ddd1ad')
+  const base = c.createLinearGradient(520, 292, 520, 345)
+  base.addColorStop(0, '#423133')
+  base.addColorStop(0.52, '#95816c')
+  base.addColorStop(1, '#342a30')
+  shape('M510 208 H537 V345 H510 Z', base)
+  shape('M117 175 L175 200 L204 287 L249 339 L183 340 L150 291 Z', '#b6a88c')
   shape('M128 188 L167 206 L196 293 L231 335 L186 335 L157 289 Z', '#cb541f')
   shape('M117 175 L108 187 L148 307 L169 336 L183 340 L150 291 Z', '#743c25')
   // Sunlit steel hoops follow the dip and rise of the spine.
@@ -967,7 +979,7 @@ function playground(plate, night, portrait) {
     const y = 259 - 56 * Math.sin(t * Math.PI) - t * 56 + 29 * Math.sin(t * 2 * Math.PI) ** 2
     const color = colors[Math.floor(i / 4)]
     const metal = c.createLinearGradient(x, y - 34, x, y + 34)
-    metal.addColorStop(0, '#fff9d7')
+    metal.addColorStop(0, '#ecd1a0')
     metal.addColorStop(0.24, color)
     metal.addColorStop(0.65, color)
     metal.addColorStop(1, '#151a29')
@@ -989,7 +1001,7 @@ function playground(plate, night, portrait) {
     L659 154 V184 L635 231 H611 L603 214 H574 V242 H547 V288 H511 V231 L487 207
     L499 193 L479 179 L499 160 L515 160 L470 112 Z`)
   c.lineJoin = 'round'
-  c.lineWidth = 14
+  c.lineWidth = 12
   c.save()
   // Extrude the stepped profile back into shade, including the jaw and
   // horn returns that would otherwise disappear at this viewing angle.
@@ -1011,9 +1023,9 @@ function playground(plate, night, portrait) {
   shape('M437 124 L469 111 L505 156 L476 166 Z', '#3c1f24ad')
   shape('M477 235 L511 228 V288 L478 302 Z', '#341621ae')
   const concrete = c.createLinearGradient(533, 78, 514, 291)
-  concrete.addColorStop(0, '#fff3cc')
-  concrete.addColorStop(0.56, '#dbc5a1')
-  concrete.addColorStop(1, '#6e5547')
+  concrete.addColorStop(0, '#e0bc84')
+  concrete.addColorStop(0.56, '#bd9573')
+  concrete.addColorStop(1, '#684b40')
   c.strokeStyle = concrete
   c.stroke(head)
   const tile = c.createLinearGradient(530, 104, 565, 260)
@@ -1044,9 +1056,14 @@ function playground(plate, night, portrait) {
   c.globalCompositeOperation = 'source-atop'
   bloom(c, 240, 351, 160, 110, '#070c1f8e')
   bloom(c, 473, 340, 130, 96, '#0a0d2387')
+  // Broken canopy shade runs across the tunnel and the cheek tiles.
+  bloom(c, 199, 267, 95, 76, '#301d285c')
+  bloom(c, 462, 184, 61, 92, '#27142863')
+  bloom(c, 596, 148, 42, 51, '#371a2146')
   c.globalCompositeOperation = 'screen'
-  bloom(c, 491, 96, 64, 42, night ? '#8ec3ff5c' : '#ffcb6c6c')
-  bloom(c, 636, 146, 35, 15, night ? '#88d4ff63' : '#ffd4796b')
+  bloom(c, 340, 166, 74, 66, night ? '#83bbef39' : '#ffcb6c5b')
+  bloom(c, 491, 96, 64, 42, night ? '#8ec3ff31' : '#ffcb6c46')
+  bloom(c, 636, 146, 35, 15, night ? '#88d4ff35' : '#ffd47942')
   const target = plate.getContext('2d')
   target.save()
   target.filter = night ? 'brightness(69%) blur(2.4px)' : 'blur(2.2px)'
@@ -1119,16 +1136,23 @@ function moonlitPlate(plate, portrait) {
   // Grade the illuminated fur and whiskers in the source plate so the
   // silver follows the ear flick and head rotation in the shader.
   c.save()
-  const back = new Path2D('M409 419 Q470 365 528 362 Q606 335 687 353')
-  c.filter = 'blur(' + scale * 8 + 'px)'
+  // Let the rim fall off inside the fur before it reaches the garden.
+  const back = new Path2D('M407 438 Q476 376 537 366 Q615 344 692 363')
+  const rim = c.createLinearGradient(407, 0, 692, 0)
+  rim.addColorStop(0, '#a2c8ee00')
+  rim.addColorStop(0.24, '#a2c8ee64')
+  rim.addColorStop(0.76, '#a2c8ee96')
+  rim.addColorStop(1, '#a2c8ee00')
+  c.filter = 'blur(' + scale * 9 + 'px)'
   c.globalCompositeOperation = 'color'
   c.lineWidth = 22
-  c.strokeStyle = '#a2c8ee99'
+  c.strokeStyle = rim
   c.stroke(back)
   c.globalCompositeOperation = 'screen'
   c.lineWidth = 13
-  c.strokeStyle = '#a7ceff54'
+  c.globalAlpha = 0.43
   c.stroke(back)
+  c.globalAlpha = 1
   c.filter = 'none'
   c.globalCompositeOperation = 'color'
   // The moon picks out the white bib underneath the warm tabby stripes.
@@ -1314,16 +1338,19 @@ function crescent() {
   const c = moon.getContext('2d')
   c.translate(144, 144)
   c.scale(4, 4)
-  bloom(c, -3, 0, 35, 35, '#7fcfff54')
+  bloom(c, 0, 0, 33, 33, '#81acff27')
   c.beginPath()
   c.arc(0, 0, 11, 1.26, 4.58)
   c.bezierCurveTo(-8, -5, -6, 7, 3.36, 10.47)
-  c.globalCompositeOperation = 'lighter'
-  c.filter = 'blur(16px)'
-  c.fillStyle = '#a5eaffab'
+  c.filter = 'blur(12px)'
+  c.fillStyle = '#afe1ff68'
   c.fill()
-  c.filter = 'blur(4px)'
-  c.fillStyle = '#fff3d9d4'
+  c.filter = 'blur(1.4px)'
+  const silver = c.createRadialGradient(3, -1, 6, 3, -1, 14)
+  silver.addColorStop(0, '#b7d4ed')
+  silver.addColorStop(0.73, '#fff8df')
+  silver.addColorStop(1, '#fffff9')
+  c.fillStyle = silver
   c.fill()
   return moon
 }
@@ -1349,7 +1376,13 @@ function skyLights({ c, t, w, h }, crop, night, u, v, radius, moon) {
   // leaves the original moon (356, 192) entirely outside the frame.
   if (left + width * 370 / 1200 < 0) {
     c.save()
-    c.translate(left + width * 808 / 1200, top + height * 109 / 670)
+    c.globalCompositeOperation = 'source-over'
+    const x = left + width * 808 / 1200
+    const y = top + height * 109 / 670
+    // Fade the disc under the wave so neither horn cuts into the rim.
+    const distance = Math.hypot(x - w * u, y - h * v)
+    c.globalAlpha = clamp((night ? radius - distance : distance - radius) * 19 / height)
+    c.translate(x, y)
     c.scale(height / 670, height / 670)
     c.drawImage(moon, -36, -36, 72, 72)
     c.restore()
@@ -1544,37 +1577,73 @@ function sideStreet() {
     }
     c.beginPath()
     c.rect(0, 54, width, 458)
-    if (start) c.rect(width * 0.28, 21, width * 0.48, 34)
+    if (start && (x === 0 || x > 2.5)) c.rect(width * 0.28, 21, width * 0.48, 34)
     c.clip()
     c.filter = 'hue-rotate(' + hue + 'deg)'
     c.drawImage(photo, photo.width * start, 0, photo.width * (end - start), photo.height, 0, 0, width, 512)
     c.restore()
   }
-  // Borrow the blue house's double bay above the yellow arcade and open
-  // the shutters on the opposite facade. Keep the original cornices.
+  // A low tiled roof to the west, a stepped parapet with twin louvres
+  // to the east. Keep the downpipes on the original cornice line.
+  c.drawImage(photo, 160, 186, 382, 29, 297, 147, 218, 9)
+  for (const [x, y, width] of [[1016, 128, 192], [1043, 112, 138], [1070, 102, 84]]) {
+    c.fillStyle = '#9a6872'
+    c.fillRect(x, y, width, 151 - y)
+    c.fillStyle = '#f7c4a7'
+    c.fillRect(x, y, width, 4)
+    c.drawImage(photo, 757, 74, 371, 50, x - 3, y - 3, width + 6, 8)
+  }
+  c.drawImage(photo, 808, 113, 266, 72, 1062, 121, 100, 26)
+  // Double bay above the striped arcade. One window opens behind a
+  // projecting iron balcony, the other catches light through the slats.
   c.filter = 'hue-rotate(-45deg)'
   c.drawImage(photo, 1300, 194, 500, 820, 298, 151, 222, 234)
+  c.drawImage(photo, 300, 566, 192, 230, 336, 258, 71, 65)
+  c.fillStyle = '#29182578'
+  c.fillRect(321, 351, 171, 16)
+  c.fillStyle = '#252025'
+  c.fillRect(321, 348, 171, 7)
+  c.fillRect(323, 316, 167, 4)
+  for (let x = 324; x < 490; x += 9) {
+    c.fillRect(x, 318, 3, 32)
+    oval(c, x + 1, 335, 3, 6, '#362326')
+  }
   c.filter = 'hue-rotate(99deg)'
-  c.drawImage(photo, 300, 566, 192, 230, 1032, 257, 52, 65)
   c.drawImage(photo, 106, 564, 180, 365, 1143, 257, 52, 103)
+  c.filter = 'hue-rotate(26deg)'
+  c.drawImage(photo, 1365, 565, 176, 233, 1297, 257, 51, 66)
   // Replace the lone palm with a pair of pots in a recessed doorway.
   c.filter = 'hue-rotate(-12deg)'
   c.drawImage(photo, 178, 1066, 330, 560, 305, 399, 92, 159)
   c.filter = 'none'
   shopfront(c, 309, 190, '#12615a', [0.23, 0.78])
   shopfront(c, 1224, 124, '#a43032', [0.46])
+  // Carry the photograph's actual paving and kerb across the joins,
+  // preserving the vertical scale right down to the waterline.
+  for (const x of [0, 372, 744, 1116, 1488]) {
+    c.drawImage(photo, 0, 1608, 1308, 100, x, 96 + 512 * 1608 / 1800, 373, 512 * 100 / 1800)
+  }
   // Warm lantern spill along the shaded five-foot way.
   c.globalCompositeOperation = 'screen'
   for (const x of [1063, 1159]) {
-    bloom(c, x, 420, 42, 38, '#ff943282')
+    bloom(c, x, 420, 42, 38, '#ff94329e')
     bloom(c, x, 420, 12, 10, '#ffcb72')
-    bloom(c, x, 561, 23, 6, '#f7924642')
+    bloom(c, x, 561, 23, 6, '#f7924663')
   }
   c.globalCompositeOperation = 'source-over'
-  // One uninterrupted street reflection across the joins.
-  c.drawImage(photo, 0, 1708, 1310, 92, 0, 580, row.width, 124)
+  // Stretch each facade's own reflection into the foreground. Keep
+  // the rippled surface visible under the lantern and window light.
   const soft = row.cloneNode()
   const ctx = soft.getContext('2d')
+  ctx.drawImage(row, 0, 0)
+  c.drawImage(soft, 0, 580, row.width, 28, 0, 580, row.width, 124)
+  c.globalCompositeOperation = 'screen'
+  for (let y = 581; y < 704; y += 2) {
+    c.globalAlpha = 0.11 + 0.05 * Math.sin(y * 8.1)
+    c.drawImage(soft, 0, 553 - (y - 580) * 1.35, row.width, 3,
+      6 * Math.sin(y * 1.6), y, row.width, 2)
+  }
+  ctx.clearRect(0, 0, row.width, row.height)
   ctx.filter = 'blur(2.6px)'
   ctx.drawImage(row, 0, 0)
   return soft
@@ -1592,10 +1661,10 @@ function courtyard(view, backdrop, street, settle, edge, rise) {
     c.globalAlpha = settle
     c.drawImage(street, (w - width) / 2, (h - height) / 2 - rise, width, height)
     const shade = c.createLinearGradient(0, 0, w, 0)
-    shade.addColorStop(0, '#041423ac')
-    shade.addColorStop(0.4, '#14203125')
-    shade.addColorStop(0.6, '#14203125')
-    shade.addColorStop(1, '#041423ac')
+    shade.addColorStop(0, '#041423a1')
+    shade.addColorStop(0.3, '#14203115')
+    shade.addColorStop(0.7, '#14203115')
+    shade.addColorStop(1, '#041423a1')
     c.fillStyle = shade
     c.fillRect(0, 0, w, h)
     c.globalAlpha = 1
@@ -1775,10 +1844,11 @@ function porcelain(texture, tile) {
           vec2 d = trayPoint.xy - caster.xy - gap * vec2(.26, -.36);
           float turn = caster.w;
           d = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * d;
-          float edgeDist = length(max(abs(d) - .414, vec2(0.))) - .07;
-          float blur = .025 + gap * .116;
+          vec2 box = abs(d) - .414;
+          float edgeDist = length(max(box, vec2(0.))) + min(max(box.x, box.y), 0.) - .07;
+          float blur = .035 + gap * .24;
           float shadow = 1. - smoothstep(-blur, blur, edgeDist);
-          rgb *= 1. - vec3(.73, .76, .71) * shadow * smoothstep(.0, .15, gap);
+          rgb *= 1. - vec3(.42, .46, .44) * shadow * smoothstep(.0, .15, gap);
         }
         gl_FragColor = vec4(rgb, 1.);
       }`,
@@ -1855,7 +1925,7 @@ function paintTiles(view, positions, edge, alignment) {
     const { id, lift, focus, seated } = pose
     c.save()
     tileOutline(view, pose, cell)
-    c.shadowColor = lift > 0.4 ? '#140908ef' : '#000c'
+    c.shadowColor = lift > 0.4 ? '#14090889' : '#000a'
     const transform = c.getTransform()
     const pixels = Math.hypot(transform.a, transform.b)
     c.shadowBlur = pixels * (0.035 + lift * 0.06)
@@ -1952,7 +2022,7 @@ export function puzzle() {
     courtyard(view, backdrop, street, settle, edge, rise)
     c.save()
     if (reveal > 0) {
-      c.fillStyle = 'rgba(5, 17, 24, ' + settle * (w > h ? 0.28 : 0.58) + ')'
+      c.fillStyle = 'rgba(5, 17, 24, ' + settle * (w > h ? 0.19 : 0.58) + ')'
       c.fillRect(0, 0, w, h)
       c.translate(0, -rise)
     }
@@ -1991,7 +2061,9 @@ export function puzzle() {
             const bendX = side * dy / distance
             const bendY = -side * dx / distance
             pose.bendX = bendX * (!dx && bendX * pose.x > 0 && w < h ? 0 : 0.42)
-            pose.bendY = bendY * (!dy && bendY * pose.y > 0 ? 0.23 : 0.4)
+            const outward = !dy && bendY * pose.y > 0
+            const clearance = pose.over && outward ? clamp((edge / h - 0.55) / 0.16) : 0
+            pose.bendY = bendY * (outward ? 0.23 - 0.16 * clearance : 0.4)
           }
           ;[poses[active], poses[pick]] = [poses[pick], poses[active]]
           moves++
@@ -2087,7 +2159,11 @@ function silkWeave() {
 // A continuous band of light follows the curved silk. Shade along its
 // descent so the sheen can roll from one hem to the other on each fold.
 function silkBand(c, points, tint, offset, width, opacity) {
-  const shade = c.createLinearGradient(0, points[0].y, 0, points.at(-1).y)
+  // A quick dive can lift the tip back above the last fold. Cover the
+  // entire drop so that fold still falls inside the gradient.
+  const top = points[0].y
+  const bottom = points.reduce((lowest, point) => Math.max(lowest, point.y), top)
+  const shade = c.createLinearGradient(0, top, 0, bottom)
   const path = new Path2D()
   for (const side of [-1, 1]) {
     let last
@@ -2097,7 +2173,7 @@ function silkBand(c, points, tint, offset, width, opacity) {
       const x = p.x + across * p.dx
       const y = p.y + across * p.dy
       if (side < 0 && i % 2 === 0) {
-        const fraction = (p.y - points[0].y) / (points.at(-1).y - points[0].y)
+        const fraction = (p.y - top) / (bottom - top)
         const alpha = Math.round(255 * opacity(p)).toString(16).padStart(2, '0')
         shade.addColorStop(fraction, tint + alpha)
       }
@@ -2128,7 +2204,12 @@ function streamer({ c, w, h, t }, path, span, angle, index, weave) {
   const bend = drift(0.71)
   const tip = drift(1)
   const pull = Math.min(1, Math.hypot(shoulder, bend, tip) * 0.6)
-  const stretch = length + 0.28 * Math.tanh((path[lag].y - root.y) * h / span)
+  // In a low pass let the breeze pick up the hems together, retaining
+  // their stagger as they stream sideways. Keep some hang even in a dive.
+  const landscape = clamp((w / h - 1) * 2)
+  const crosswind = landscape * (0.09 + 0.13 * clamp((lag - 39) / 25))
+  const stretch = (length + 0.28 * Math.tanh((path[lag].y - root.y) * h / span)) * (1 - crosswind)
+  const hang = mix(1, clamp((0.965 - root.y) * h / (span * 0.89), 0.64, 1), landscape)
   const wind = 0.34 * Math.sin(t * 0.89) - 0.23
   const attach = side * 0.028
   const points = []
@@ -2143,11 +2224,11 @@ function streamer({ c, w, h, t }, path, span, angle, index, weave) {
     // ribbons sideways. Lift alternate hems across the wind.
     const gust = Math.sin(5.4 * s - t * 2.8 + index * 2.4)
     const flutter = 0.079 * Math.sin(wave) + 0.016 * Math.sin(wave * 1.38)
-    const spread = side * 0.12 + s * (flutter + wind) + 0.083 * gust * pull
+    const spread = side * 0.12 + s * (flutter + wind - crosswind * 0.52 - (1 - hang) * 0.4) + 0.083 * gust * pull
     const billow = 0.02 * Math.cos(wave) + 0.078 * gust * pull
     points.push({
       x: root.x * w + span * (attach * Math.cos(angle) + sweep + s * spread),
-      y: root.y * h + span * (attach * Math.sin(angle) + s * (stretch + billow)),
+      y: root.y * h + span * (attach * Math.sin(angle) + s * (stretch + billow) * hang),
     })
   }
 
@@ -2263,12 +2344,15 @@ function wingProfile(t, span, bank, angle) {
     const f = i * 2 / strips - 1
     const dist = Math.abs(f)
     const wing = clamp((dist - 0.16) / 0.84)
-    const wave = Math.sin(t * 4.6 - dist * 1.65)
-    const y = span * wing ** 1.55 * (0.088 * wave + 0.032 * Math.sin(t * 8 + f * 6) - f * bank * 0.11)
+    // Bend at the shoulder and hold the last primaries together. A
+    // changing shear across their tips turns the feather fan into needles.
+    const flex = wing * wing * (3 - 2 * wing)
+    const wave = Math.sin(t * 4.6 - flex * 1.65)
+    const y = span * flex * (0.076 * wave + 0.022 * Math.sin(t * 8 + f * 4) - Math.sign(f) * bank * 0.09)
     // Project the flexed edges before clamping the flight centre. The
     // outer feathers finish well above the central tail in the artwork.
     const far = Math.max(0, bank * Math.sign(f))
-    const x = f * span * 0.5 * (scaleX - bank * f * 0.19 - 0.18 * wing * far * far)
+    const x = f * span * 0.5 * (scaleX - bank * f * 0.10 - 0.18 * far * far)
     offsets.push({ x, y: y * scaleY })
     const feather = dist > 0.32 ? 0.29 : 0.575
     for (const edge of [-0.425, feather]) {
@@ -2419,6 +2503,48 @@ function flyer({ c, w }, [left, top, width, height]) {
   c.restore()
 }
 
+function barrage(view, zoom, cameraX, cameraY) {
+  const { c, w, h, t } = view
+  const photo = art.barrage
+  const crop = fit(view, photo, zoom, 0.5 + (cameraX - 0.5) * 0.27)
+  crop[1] *= clamp(0.55 + cameraY, 0.15, 1.9)
+  if (w < h) {
+    // Keep the picnic blanket and sunset left of the hotel. Extend only
+    // the high clouds so the people and skyline retain their proportions.
+    const scale = clamp(w / h * 1.62, 0.78, 1) * (1 + 0.14 * (zoom - 1))
+    crop[3] = h * scale
+    crop[2] = crop[3] * photo.width / photo.height
+    crop[0] = w * 0.22 - crop[2] * (391 + 50 * (cameraX - 0.5)) / 1200
+    crop[1] = h - crop[3]
+  }
+  const [left, top, width, height] = crop
+  if (top > 0) {
+    const sky = 0.24
+    const seam = top + height * sky
+    c.drawImage(photo, 0, 0, photo.width, photo.height * sky, left, 0, width, seam + 1)
+    c.drawImage(photo, 0, photo.height * sky, photo.width, photo.height * (1 - sky),
+      left, seam, width, height * (1 - sky))
+  } else c.drawImage(photo, ...crop)
+  flyer(view, crop)
+
+  // Broken sunlight in the two gaps either side of the picnic party.
+  c.save()
+  c.translate(left, top)
+  c.scale(width / 1200, height / 670)
+  c.globalCompositeOperation = 'lighter'
+  for (let i = 1; i <= 40; i++) {
+    const flash = Math.max(0, Math.cos(i * 41 + t * (2 + i % 3))) ** 4
+    if (flash < 0.04) continue
+    const x = (i % 2 ? 313 : 521) + 32 * Math.sin(i * 71.3) + 3 * Math.sin(t * 1.4 + i)
+    const y = 522 + 5 * Math.cos(i * 153.7)
+    c.globalAlpha = flash * 0.64
+    bloom(c, x, y, 7, 1.8, '#ffad53bb')
+    oval(c, x, y, 2.5, 0.48, '#ffe3ab')
+  }
+  c.restore()
+  return crop
+}
+
 export function kite() {
   const history = []
   const fabric = cleanSilk()
@@ -2448,16 +2574,7 @@ export function kite() {
     pullback = mix(pullback, Math.abs(bank) / 0.68, 1 - Math.exp(-dt * 9))
     const wideTurn = pullback * clamp((w / h - 1.3) / 0.7)
     const zoom = Math.max(1, 1.08 + 0.05 * Math.sin(t * 0.62) + 0.09 * cameraY - 0.06 * wideTurn)
-    const crop = fit(view, art.barrage, zoom, 0.5 + (cameraX - 0.5) * 0.27)
-    // Start just beyond the picnic blanket in portrait. Keep the hotel
-    // roof (x = 544 on the plate) in frame as the kite banks.
-    if (portrait) crop[0] = -crop[2] * (510 + 20 * clamp(cameraX)) / 1200
-    crop[1] *= clamp(0.55 + cameraY, 0.15, 1.9)
-    // Leave sky under the tail feathers in the low turn. Ease the
-    // portrait lift out at the extremes to retain the full drag range.
-    if (portrait) crop[1] = Math.min(0, crop[1] + h * 0.065)
-    c.drawImage(art.barrage, ...crop)
-    flyer(view, crop)
+    const crop = barrage(view, zoom, cameraX, cameraY)
     const span = Math.min(0.625 * w, 0.52 * h) *
       (1 + 0.12 * Math.sin(t * 1.43) + 0.18 * (cameraY - 0.33) - 0.115 * wideTurn)
     const angle = bank + 0.095 * Math.sin(t * 3)

@@ -37,7 +37,8 @@ const waves = [
 ]
 
 function plinth(index) {
-  return { x: 0.29 + (index % 3) * 0.21, y: index < 3 ? 0.4 : 0.66 }
+  const column = index % 3
+  return { column, x: 0.29 + column * 0.21, y: index < 3 ? 0.4 : 0.66 }
 }
 
 // Progress is measured in horizontal screen widths. Keep the game simulation
@@ -449,21 +450,87 @@ function cartHeight(pad, size, tall) {
   return size * (tall ? 0.19 : 0.158) * depth * (pad.level === 2 ? 1.07 : 1)
 }
 
-// All three cart paintings share a 640px layout. Rehang the lightbox
-// across the striped valance so the roof stays below the kerb.
-function cart(c, image, x, y, height) {
-  const width = height * image.width / image.height
-  const roof = 86
-  const body = height * (1 - roof / image.height)
-  c.drawImage(image, 0, roof, image.width, image.height - roof, x - width / 2, y - body, width, body)
-  c.drawImage(image, 0, 0, image.width, roof, x - width / 2, y - height * 0.85, width, height - body)
+// Pivot the cook at the skewers so both hands stay on the grill. One
+// checks the browning meat, one fans the coals, one works upright.
+function satayCook(c, image, column) {
+  c.clearRect(188, 224, 122, 146)
+  c.save()
+  c.translate(250, 372)
+  if (column === 1) c.scale(-1, 1)
+  const lean = [0.34, 0.21, -0.09][column]
+  c.transform(1, 0, -lean, [0.89, 0.81, 1.05][column], 0, 0)
+  c.drawImage(image, 188, 196, 122, 146, -62, -146, 122, 146)
+  c.restore()
+  if (column !== 1) return
+
+  // Split bamboo fan, lit from underneath by the charcoal brazier.
+  c.save()
+  c.translate(236, 372)
+  c.rotate(-0.84)
+  c.fillStyle = '#a65c22'
+  c.fillRect(-3, -71, 6, 70)
+  const straw = c.createLinearGradient(0, -106, 0, -37)
+  straw.addColorStop(0, '#b16526')
+  straw.addColorStop(0.68, '#ffe389')
+  straw.addColorStop(1, '#ff9c32')
+  oval(c, 0, -75, 29, 36, straw)
+  c.strokeStyle = '#923418'
+  c.lineWidth = 4
+  c.stroke()
+  c.lineWidth = 1.5
+  c.strokeStyle = '#9f4f21aa'
+  for (let i = -3; i <= 3; i++) {
+    c.beginPath()
+    c.moveTo(0, -41)
+    c.lineTo(i * 8, -108 + i * i * 1.5)
+    c.stroke()
+  }
+  c.restore()
+}
+
+// Bake the higher viewing angle once per stall. The paintings share a
+// 640px layout: expose more striped roof and worktop, compress the wheels
+// and front panel, then hang the readable lightbox over the valance.
+function cartPainting({ item, column }, mirrored) {
+  const image = art[item.image]
+  const w = image.width
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = image.height
+  const c = canvas.getContext('2d')
+  c.save()
+  if (mirrored) {
+    c.translate(w, 0)
+    c.scale(-1, 1)
+  }
+  c.drawImage(image, 0, 86, w, 65, 0, 76, w, 107)
+  c.drawImage(image, 0, 151, w, 191, 0, 183, w, 187)
+  c.drawImage(image, 0, 342, w, 88, 0, 370, w, 130)
+  c.drawImage(image, 0, 430, w, 210, 0, 500, w, 140)
+  if (item === menu[2]) satayCook(c, image, column)
+  c.restore()
+  c.drawImage(image, 0, 0, w, 86, 0, 119, w, 86)
+  return canvas
+}
+
+function cart(c, pad, x, y, height) {
+  const { painting } = pad
+  const width = (height * painting.width) / painting.height
+  c.save()
+  c.imageSmoothingQuality = 'medium'
+  c.transform(1, (pad.x - 0.5) * 0.36, 0, 1, x, y)
+  c.drawImage(painting, -width / 2, -height, width, height)
+  c.restore()
 }
 
 function stall(stage, pad, money, hud) {
   const { c, w, h, size, tall, t, reduced } = stage
   const x = pad.x * w
   const y = pad.y * h + size * (tall ? 0.039 : 0.031)
-  const { color, image } = pad.item
+  const { color } = pad.item
+  let mirrored = pad.column !== 0
+  if (pad.item === menu[2]) mirrored = pad.y < 0.5 ? pad.column < 2 : pad.column === 2
+  pad.painting ??= cartPainting(pad, mirrored)
   const built = clamp((t - pad.built) / 0.4)
   const kick = clamp(1 - (t - (pad.fired ?? -1)) / 0.24)
   const height = Math.min(cartHeight(pad, size, tall), h * (pad.level === 2 ? 0.135 : 0.128))
@@ -472,7 +539,7 @@ function stall(stage, pad, money, hud) {
   c.translate(x, y)
   c.globalAlpha = 0.19
   c.scale(1, -0.36)
-  cart(c, art[image], 0, 0, height)
+  cart(c, pad, 0, 0, height)
   c.restore()
   glow(c, x, y, height * 0.64, height * 0.16, '#0d0907')
   if (built < 1) {
@@ -485,7 +552,7 @@ function stall(stage, pad, money, hud) {
   c.globalAlpha = 0.35 + kick * 0.65
   glow(c, x, y - height * 0.52, height * 0.77, height * 0.78, color)
   c.restore()
-  cart(c, art[image], x, y, height * (1 + bounce))
+  cart(c, pad, x, y, height * (1 + bounce))
   if (hud) hud.occupied.push({ x, y: y - height * 0.43, w: height * 0.78, h: height * 0.86 })
   c.save()
   c.globalCompositeOperation = 'lighter'
@@ -496,7 +563,7 @@ function stall(stage, pad, money, hud) {
   steam(
     c,
     t + pad.x * 53,
-    x + height * (pad.item === menu[0] ? 0.17 : -0.16),
+    x + height * (pad.item === menu[0] ? 0.17 : -0.16) * (mirrored ? -1 : 1),
     y - height * 0.43,
     height * 0.62,
   )
@@ -541,7 +608,16 @@ function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
   const x = w * (tall ? 0.866 : 0.87)
   const y = h * 0.77
   if (u) {
-    if (!reduced) fly(c, t, true, x - u * w, y - Math.sqrt(u) * h * 0.98, height * (1 + u), -1, -0.28)
+    if (reduced) return
+    // Bank past the last plinth, then skim the middle aisle and exit left.
+    const turn = clamp(u / 0.32)
+    const rise = Math.sin(turn * Math.PI / 2)
+    const glide = clamp((u - 0.32) / 0.68)
+    const cx = x - w * (0.21 * turn ** 2 + 0.89 * glide)
+    const cy = mix(y - height * 0.4, h * 0.53, rise) - h * 0.045 * glide ** 2
+    const tilt = -0.63 * (1 - turn) - 0.18 * glide
+    glow(c, cx, cy + height * 0.59, height * 0.74, height * 0.15, '#21130e')
+    fly(c, t, true, cx, cy, height * (1 + 0.68 * u), -1, tilt)
     return
   }
   glow(c, x, y, height * 0.5, height * 0.12, '#1c0a02')
@@ -595,9 +671,15 @@ function mynah(stage, { bird, x, y, d }, hud) {
   }
 
   const feet = y - lift - hit * height * 0.085
-  if (d < 0.136) {
-    const u = clamp(1 - d / 0.136)
-    fly(c, t, bird.big, x, feet - height * (0.45 + u * 0.7), height * 1.12, 1, 0.12)
+  const entry = clamp(1 - d / 0.136)
+  c.save()
+  // Warm rim from the stall lights separates dark crests from the crowd.
+  if (d < 0.9) {
+    c.shadowColor = '#ffd899de'
+    c.shadowBlur = height * c.getTransform().a * 0.064 * clamp((0.9 - d) / 0.12)
+  }
+  if (entry) {
+    fly(c, t, bird.big, x, feet - height * (0.45 + entry * 0.7), height * 1.12, 1, 0.12)
   } else if (wingbeat) {
     plumage(c, 2, bird.big, x, feet - height * 0.32, height, direction, tilt, 0.83)
   } else {
@@ -607,6 +689,7 @@ function mynah(stage, { bird, x, y, d }, hud) {
     c.restore()
     plumage(c, frame, bird.big, x, feet, height, direction, tilt, landing)
   }
+  c.restore()
   if (icy || hit) {
     c.save()
     c.globalCompositeOperation = 'lighter'
@@ -615,14 +698,19 @@ function mynah(stage, { bird, x, y, d }, hud) {
     c.restore()
   }
   if (!hud) return
-  const top = y - height * (0.9 + hop * 0.06 + hit * 0.09 + clamp(1 - d / 0.136) * 0.7)
-  hud.occupied.push({ x, y: (y + top) / 2, w: height * 0.92, h: y - top })
+  // The striding frame crouches well below the perched crest. Follow the
+  // painted silhouette through takeoff, recoil and turns, not the tile.
+  const crest = frame ? (bird.big ? 0.79 : 0.69) : 0.96
+  const reach = wingbeat ? 0.84 : crest * landing - tilt * 0.21
+  const top = feet - height * (entry ? 1.14 + entry * 0.7 : reach)
+  const bottom = feet - height * entry * 0.7
+  hud.occupied.push({ x, y: (bottom + top) / 2, w: height * 0.92, h: bottom - top })
   if (!bird.boss && bird.hp === bird.max) return
   hud.markers.push({
-    x: x + direction * height * 0.08,
+    x: x + direction * height * 0.07,
     y: top,
-    below: y,
-    preferBelow: d > 0.94 || (bird.boss && !tall),
+    below: bottom,
+    preferBelow: d > 0.95 || (bird.boss && !tall),
     w: height * (bird.boss ? 0.84 : 0.58) + 3,
     h: clamp(height * 0.07, 3, 6) + 3,
     health: bird.hp / bird.max,
@@ -705,8 +793,8 @@ function serve(stage, e, hud) {
   c.restore()
 }
 
-// Keep bars beside their own bird. Try the other edge of its silhouette
-// before shifting sideways on a crowded bend. Only cash dodges flyaways.
+// Cash can float around a crowd. Keep each bar on its bird's centreline
+// and switch edges before moving it a row away.
 function markerSpot(marker, occupied, camera, w, ceiling, floor, gap) {
   const inset = marker.w / 2 + gap
   const offset = marker.h / 2 + gap
@@ -715,11 +803,11 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap) {
   const step = marker.h + gap
   let best
   let score = Infinity
-  for (let i = 0; i <= (marker.text ? 5 : 2); i++) {
+  for (let i = 0; i <= (marker.text ? 5 : 1); i++) {
     for (const side of [-1, 1]) {
       const row = side < 0 ? above - i * step : below + i * step
       const prefersSide = marker.text || marker.preferBelow === (side > 0)
-      const penalty = step * (prefersSide ? i : i + 1.5)
+      const penalty = step * (prefersSide ? i : i + 0.55)
       if (penalty >= score) continue
       const y = clamp(row, ceiling + offset, floor - offset)
       const pan = camera.x + y * camera.lean
@@ -728,13 +816,15 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap) {
       const neighbors = occupied.filter(
         (p) => (!p.departing || marker.text) && Math.abs(y - p.y) < offset + p.h / 2 - 0.01,
       )
-      const candidates = [clamp(marker.x, left, right)]
+      const center = clamp(marker.x, left, right)
+      const candidates = [center]
       for (const p of neighbors) {
         const reach = inset + p.w / 2
         candidates.push(p.x - reach, p.x + reach)
       }
       for (const x of candidates) {
-        const cost = Math.abs(x - marker.x) + penalty
+        if (!marker.text && Math.abs(x - center) > marker.w * 0.35) continue
+        const cost = Math.abs(x - center) + penalty
         if (x < left || x > right || cost >= score) continue
         if (neighbors.some((p) => Math.abs(x - p.x) < inset + p.w / 2 - 0.01)) continue
         best = { x, y }
@@ -751,10 +841,24 @@ function drawMarkers({ c, w, h, size }, { occupied, markers }, camera, cardBotto
   const ceiling = (cardBottom - camera.y) / camera.zoom
   const floor = (h - camera.y) / camera.zoom
   for (const marker of markers) {
-    const spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap)
+    let spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap)
+    if (!spot && !marker.text) {
+      // In a packed flock, tuck bars against the feet even if they brush
+      // another bird's feathers. Never send them out over a different stall.
+      const bars = occupied.filter((p) => p.bar).sort((a, b) => a.y - b.y)
+      let y = Math.max(marker.below, ceiling) + marker.h / 2
+      const left = -(camera.x + y * camera.lean) / camera.zoom + marker.w / 2
+      const x = clamp(marker.x, left, left + w / camera.zoom - marker.w)
+      for (const bar of bars) {
+        if (Math.abs(bar.x - x) >= (bar.w + marker.w) / 2) continue
+        const spacing = (bar.h + marker.h) / 2 + 1
+        if (Math.abs(bar.y - y) < spacing) y = bar.y + spacing
+      }
+      spot = { x, y }
+    }
     if (!spot) continue
     const { x, y } = spot
-    occupied.push({ x, y, w: marker.w, h: marker.h })
+    occupied.push({ x, y, w: marker.w, h: marker.h, bar: !marker.text })
     if (marker.text) {
       c.save()
       c.globalAlpha = marker.alpha
@@ -762,14 +866,6 @@ function drawMarkers({ c, w, h, size }, { occupied, markers }, camera, cardBotto
       label(c, marker.text, x, y, marker.font, marker.loss ? '#fff3ed' : '#ffe490')
       c.restore()
     } else {
-      if (Math.abs(x - marker.x) > marker.w * 0.5) {
-        c.beginPath()
-        c.moveTo(x, y)
-        c.lineTo(marker.x, clamp(y, marker.y, marker.below))
-        c.strokeStyle = marker.color + 'ba'
-        c.lineWidth = gap * 0.6
-        c.stroke()
-      }
       const bar = marker.w - 3
       box(c, x, y, marker.w, marker.h, '#0a100f')
       box(c, x - ((1 - marker.health) * bar) / 2, y, bar * marker.health, marker.h - 3, marker.color)
@@ -913,6 +1009,15 @@ function nightMarket({ c, w, h, size, tall, t, reduced }, wave, waveStart, bossE
     const r = size * 0.002 * (1 - u)
     oval(c, x, grillY - size * 0.165 * u, r, r * 1.5, '#ffda70')
   }
+  // Fall off into cool shade behind the birds, ending at the lit paving.
+  const edge = h * (tall ? 0.231 : 0.272)
+  const shade = c.createLinearGradient(0, edge - h * 0.18, 0, edge)
+  shade.addColorStop(0, '#10132600')
+  shade.addColorStop(0.48, '#10132685')
+  shade.addColorStop(0.83, '#0b1123a6')
+  shade.addColorStop(1, '#0b112300')
+  c.fillStyle = shade
+  c.fillRect(0, edge - h * 0.18, w, h * 0.18)
 }
 
 function weather({ c, w, h, t, size, reduced }, wave, waveStart) {

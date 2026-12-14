@@ -94,7 +94,11 @@ function breakfastTable() {
   c.translate(1152, 0)
   const edge = new Path2D('M-1152 159 Q0 -101 1152 159 V900 H-1152 Z')
   c.clip(edge)
-  c.drawImage(art.kopi, -1152, 30, 2304, 858)
+  // Foreshorten the place setting as a unit. Continue the tabletop beyond
+  // the saucer on either side instead of stretching its near lip.
+  c.drawImage(art.kopi, 0, 0, 2304, 176, -1152, 28, 2304, 246)
+  c.drawImage(art.kopi, 0, 176, 2304, 938, -1152, 274, 2304, 402)
+  c.drawImage(art.kopi, 0, 1114, 2304, 172, -1152, 676, 2304, 224)
   c.lineWidth = 54
   c.strokeStyle = '#35231a'
   c.stroke(edge)
@@ -102,18 +106,58 @@ function breakfastTable() {
   c.strokeStyle = '#ffdf9c'
   c.stroke(edge)
 
-  oval(c, 27, 496, 312, 165, '#30170c88')
+  // Carry the pair of green enamel bands around the elliptical rim.
+  c.save()
+  c.translate(0, 475)
+  c.scale(1, 0.43)
+  oval(c, 14, 64, 470, 466, '#160d08a6')
+  oval(c, 0, 23, 462, 465, '#855834')
+  const saucer = c.createLinearGradient(-420, -150, 390, 190)
+  saucer.addColorStop(0, '#ffedbd')
+  saucer.addColorStop(0.35, '#ffdfa8')
+  saucer.addColorStop(0.72, '#a37c52')
+  saucer.addColorStop(1, '#674126')
+  oval(c, 0, 0, 466, 466, saucer)
+  oval(c, 0, 0, 450, 450, '#23472c')
+  oval(c, 0, 0, 426, 426, saucer)
+  oval(c, 0, 0, 410, 410, '#285033')
+  oval(c, 0, 0, 397, 397, saucer)
+  const well = c.createRadialGradient(0, 0, 228, 0, 0, 386)
+  well.addColorStop(0, '#391905df')
+  well.addColorStop(0.6, '#6230178c')
+  well.addColorStop(1, '#fff1ca00')
+  oval(c, 0, 0, 388, 388, well)
+  c.restore()
+  oval(c, 24, 502, 294, 127, '#30170c99')
+  const handle = c.createLinearGradient(354, 245, 394, 456)
+  handle.addColorStop(0, '#fff0be')
+  handle.addColorStop(0.21, '#c78b4c')
+  handle.addColorStop(0.65, '#91603c')
+  handle.addColorStop(1, '#58371f')
+  c.lineWidth = 46
+  c.strokeStyle = handle
+  c.stroke(new Path2D('M299 279 C517 205 438 462 247 474'))
+  c.lineWidth = 9
+  c.strokeStyle = '#ffedc1b3'
+  c.stroke(new Path2D('M331 255 Q426 232 435 310'))
   const glaze = c.createLinearGradient(-330, 0, 315, 0)
   glaze.addColorStop(0, '#d89d59')
   glaze.addColorStop(0.13, '#fff3c4')
   glaze.addColorStop(0.4, '#dcc093')
   glaze.addColorStop(0.84, '#865438')
   glaze.addColorStop(1, '#c59257')
-  c.lineWidth = 46
-  c.strokeStyle = glaze
-  c.stroke(new Path2D('M299 279 C517 205 438 462 247 474'))
+  const bowl = new Path2D('M-330 244 Q-317 605 0 602 Q317 605 330 244 Z')
   c.fillStyle = glaze
-  c.fill(new Path2D('M-330 244 Q-317 623 0 620 Q317 623 330 244 Z'))
+  c.fill(bowl)
+  const bounce = c.createLinearGradient(0, 390, 0, 606)
+  bounce.addColorStop(0, '#fff3cd00')
+  bounce.addColorStop(0.83, '#51240964')
+  bounce.addColorStop(1, '#ffcd8761')
+  c.fillStyle = bounce
+  c.fill(bowl)
+  c.strokeStyle = '#fff6cfbb'
+  c.lineWidth = 13
+  c.stroke(new Path2D('M-289 349 Q-281 438 -227 485'))
   c.beginPath()
   c.ellipse(0, 244, 330, 130, 0, 0, tau)
   c.clip()
@@ -248,9 +292,56 @@ function hawkerPlate() {
   sun.addColorStop(1, '#b95e2000')
   c.fillStyle = sun
   c.fillRect(793, 188, 720, 710)
-  c.filter = 'blur(8px)'
+  c.filter = 'blur(5px)'
   c.drawImage(breakfastTable(), 0, 1160)
   return plate
+}
+
+// Finish the distant waterfront in the gap between the Flyer and the
+// western hotel tower. Work on a copy local to the Kopi lens.
+function bayPlate() {
+  const c = printPlate(art.city)
+  // Continue the sunset behind a stepped row of flats.
+  c.drawImage(art.city, 837, 569, 12, 55, 795, 569, 51, 55)
+  const flats = [
+    [807, 592, 22],
+    [795, 610, 18],
+    [825, 605, 17],
+  ]
+  for (const [x, y, width] of flats) {
+    c.drawImage(art.city, 1012, 601, 22, 62, x, y, width, 654 - y)
+    c.fillStyle = '#cd804b29'
+    c.fillRect(x, y, width, 654 - y)
+    c.fillStyle = '#ffc78765'
+    c.fillRect(x + width - 2, y, 1, 654 - y)
+  }
+  // Stagger the foreground crowns down towards the promenade.
+  c.save()
+  c.clip(new Path2D(`
+    M789 636 Q798 628 803 631 Q810 625 815 632 Q829 629 831 637
+    Q838 634 839 640 Q844 639 842 645 Q849 649 845 654
+    Q850 659 846 662 Q847 666 841 669 Q846 676 837 678
+    Q839 683 833 685 Q836 690 829 694 Q822 704 813 698
+    Q810 693 799 693 Q792 685 785 686 L774 673 Q787 659 789 636 Z
+  `))
+  c.drawImage(art.city, 530, 638, 84, 67, 774, 625, 84, 83)
+  const dusk = c.createLinearGradient(0, 632, 0, 692)
+  dusk.addColorStop(0, '#ffb87422')
+  dusk.addColorStop(1, '#070e1470')
+  c.fillStyle = dusk
+  c.fillRect(774, 625, 84, 83)
+  c.restore()
+  // Sunlit cabin glass and navigation lights follow the tilted wheel.
+  c.globalCompositeOperation = 'lighter'
+  c.shadowBlur = 5
+  c.shadowColor = '#ffad55'
+  for (let i = 0; i < 28; i++) {
+    const angle = (i - 0.5) * tau / 28
+    const x = 706 + 79 * Math.cos(angle) + 2 * Math.sin(angle)
+    const y = 603 + 102 * Math.sin(angle)
+    oval(c, x, y, 2.3, 1, '#ffc681bc', -0.14)
+  }
+  return c.canvas
 }
 
 // Match the incoming and outgoing lenses at each cut. Frame the handle
@@ -295,6 +386,15 @@ const openings = {
     x: 0,
     y: -0.085,
     depth: 0.45,
+    trunks: new Path2D(`
+      M1159 433 Q1164 478 1152 547 Q1144 573 1150 693 L1163 693
+      Q1161 575 1170 515 L1173 433 Z
+      M1035 528 L1039 669 H1044 L1041 528 Z
+      M1044 531 L1047 665 H1052 L1050 531 Z
+      M1056 531 L1055 648 H1062 L1063 531 Z
+      M1332 570 L1326 683 H1337 L1339 570 Z
+      M1346 569 L1341 674 H1348 L1351 569 Z
+    `),
     // Retain the diners and railing in silhouette against Marina Bay.
     path: new Path2D(`
       M934 434 L1378 434 1378 712 Q1366 692 1359 701 Q1355 688 1343 689
@@ -319,7 +419,7 @@ const openings = {
   },
 }
 
-// Register both travelling mattes in separate channels of a single crop.
+// Register both travelling mattes and the palm silhouettes in one RGB crop.
 function passageMask() {
   const c = document.createElement('canvas').getContext('2d')
   c.canvas.width = c.canvas.height = 512
@@ -331,6 +431,8 @@ function passageMask() {
   c.filter = 'blur(1.2px)'
   c.fillStyle = '#0f0'
   c.fill(openings[3].path)
+  c.fillStyle = '#00f'
+  c.fill(openings[2].trunks)
   return new T.CanvasTexture(c.canvas)
 }
 
@@ -373,6 +475,28 @@ const diveShader = /* glsl */ `
     return vec2(0.);
   }
 
+  // Resolve individual panes beyond the plate's native resolution. Each
+  // tower narrows towards its base on the left and has a straight east edge.
+  vec3 towerGlass(vec3 color, vec2 pixel) {
+    float east = pixel.x < 1040. ? 1009. : (pixel.x < 1270. ? 1227. : 1453.);
+    float row = pixel.y - 398.;
+    float width = 138. - min(10.,row*.05);
+    float x = (east-pixel.x)/width;
+    if (x<.015 || x>.989 || row<0. || row>307.) return color;
+    vec2 unit = vec2(x*26., row/6.4);
+    vec2 pane = fract(unit);
+    float room = hash(floor(unit)+east);
+    float shade = smoothstep(.04,.18,pane.x)*(1.-smoothstep(.85,.98,pane.x))
+      * smoothstep(.08,.26,pane.y)*(1.-smoothstep(.72,.94,pane.y));
+    float bar = smoothstep(.025,.09,abs(pane.x-.5));
+    float reflection = smoothstep(.76,.89,pane.y)*(1.-smoothstep(.89,.99,pane.y));
+    float glow = smoothstep(.75,.98,color.r);
+    vec3 glass = color*(.87+.13*shade+.05*room);
+    glass += vec3(.065,.083,.10)*reflection*(.43+room);
+    glass += vec3(1.,.63,.22)*shade*bar*smoothstep(.90,.995,room)*.42;
+    return mix(color,glass,(1.-glow)*smoothstep(1.1,2.2,scale));
+  }
+
   vec4 expose(sampler2D photo, int id, vec2 p, float age, float edge) {
     if (id!=scene) p *= pullback;
     float d = length(p);
@@ -399,6 +523,15 @@ const diveShader = /* glsl */ `
         p += spin*.003*vec2(sin(45.*p.y+1.5*clock),cos(27.*p.x-clock));
       }
     }
+    float curl = 0.;
+    if (id==4 && age>.28) {
+      // Pull the actual roads into the nucleus. The outer islands and
+      // shipping lanes stay clear of the vortex.
+      vec2 delta = p-focus;
+      float inward = 1.-smoothstep(.012,.154,length(delta));
+      curl = smoothstep(.28,.74,age)*inward*inward;
+      p = focus + turn(4.3*curl)*delta;
+    }
     if (id==3) {
       // Two crossing fields of short wavelets disturb the sun path without
       // folding the photograph into repeating horizontal bands.
@@ -413,6 +546,7 @@ const diveShader = /* glsl */ `
     if (id==2) offset.y *= 1286./${aisleHeight}.;
     // Keep the sea lanes linear until the lights disappear into cloud.
     vec2 limit = id==4 ? vec2(.45,.49) : vec2(.42);
+    if (id==2) limit.y = .484; // Keep the saucer in the linear part of the lens.
     vec2 margin = max(vec2(0.),abs(offset)-limit);
     vec2 tail = .497-limit;
     vec2 uv = .5 + sign(offset)*(min(abs(offset),limit) + tail*margin/(margin+tail));
@@ -422,6 +556,9 @@ const diveShader = /* glsl */ `
     if (id==4) split *= .16;
     color.r = mix(color.r,texture2D(photo,uv+split).r,.68);
     color.b = mix(color.b,texture2D(photo,uv-split).b,.68);
+    if (id==3 && id==scene && scale>1.1) {
+      color = towerGlass(color,p*1286.+vec2(1152.,643.));
+    }
     if (aspect<.94 && (id==0 || id==3) && abs(p.y)>.42) {
       float depth = clamp((abs(p.y)-.42)*643./448.,.003,.997);
       float row = (id==0 ? 0. : 2.) + (p.y<0. ? 1.-depth : 1.+depth);
@@ -447,12 +584,24 @@ const diveShader = /* glsl */ `
     if (id==4) {
       float lights = smoothstep(.45,.99,color.r);
       color += lights*.11*sin(2.8*clock+noise(p*140.)*9.);
+      if (curl>.001) {
+        // Short tangential trails turn the street lamps into star dust.
+        vec2 trail = vec2(p.y-focus.y,p.x-focus.x)*vec2(1./film,1.)*sqrt(curl)*.042;
+        float streak = texture2D(photo,uv+trail).g + texture2D(photo,uv+2.*trail).g;
+        color += vec3(1.,.57,.24)*smoothstep(.01,.22,curl)*streak*.14;
+      }
     }
     float gap = 0.;
     if (id==scene && (id==2 || id==3)) {
       vec2 crop = (p*1286. + vec2(256.,293.)) / 512.;
       vec4 mask = texture2D(apertures,vec2(crop.x,1.-crop.y));
       gap = id==2 ? mask.r : mask.g;
+      if (id==2) {
+        // The brightest gaps in the fronds open first. Keep the trunks
+        // opaque until the lens moves through the canopy.
+        float foliage = 1.-smoothstep(.42,.87,color.b);
+        gap *= 1.-max(foliage,mask.b)*(1.-smoothstep(.43,.62,age));
+      }
     }
     return vec4(color,gap);
   }
@@ -487,6 +636,12 @@ const diveShader = /* glsl */ `
       float spread = smoothstep(.43,1.,phase);
       float feather = 1.-smoothstep(.05+.29*spread,.48+.13*spread,opening);
       float matte = reveal*mix(feather,1.,smoothstep(.74,.99,phase));
+      if (scene==4) {
+        float core = 1.-smoothstep(.08,.30,length(incoming));
+        matte = mix(matte,1.,core*smoothstep(.28,.45,phase));
+        float lamps = smoothstep(.51,.89,a.g);
+        matte *= 1.-.55*lamps*smoothstep(.14,.30,rim)*(1.-smoothstep(.48,.71,phase));
+      }
       // A rolling, elliptical edge follows the crema all the way round.
       float border = scene==1 ? rim+.04*ripple : max(abs(r.x),abs(r.y));
       matte *= mix(1.-smoothstep(.32,.49,border),1.,smoothstep(.8,1.,phase));
@@ -509,6 +664,7 @@ const diveShader = /* glsl */ `
       a = mix(a,b,matte);
       float bloom = matte*(1.-matte);
       if (passage) a += (1.-a)*bloom*vec3(.75,.35,.1);
+      else if (scene==4) a += bloom * vec3(.24,.14,.09);
       else a += bloom * vec3(.48,.26,.12);
     }
     a *= 1.04-.33*edge;
@@ -657,6 +813,15 @@ function opticalPrint({ c, w, h, t }, state, photos, buffer, surround) {
     const ratio = magnification ** (0.28 + 0.72 * phase)
     const cover = 1 / (index === 2 ? Math.min(limit, ratio) : ratio)
     print(c, next, cover, phase - 1)
+    if (opening.trunks && phase < 0.62) {
+      align(c)
+      c.scale(size, size)
+      c.translate(-1152, -643 - opening.y * 1286)
+      c.clip(opening.trunks)
+      c.setTransform(viewTransform)
+      c.globalAlpha = 1 - T.MathUtils.smoothstep(phase, 0.43, 0.62)
+      print(c, index, 1 / approach, phase)
+    }
     c.restore()
     return
   }
@@ -688,7 +853,7 @@ function opticalPrint({ c, w, h, t }, state, photos, buffer, surround) {
 }
 
 export function kopi() {
-  const photos = [art.kopi, art.crema, hawkerPlate(), art.city, art.strait, starField()]
+  const photos = [art.kopi, art.crema, hawkerPlate(), bayPlate(), art.strait, starField()]
   const surround = portraitSurround()
   const buffer = document.createElement('canvas')
   let camera

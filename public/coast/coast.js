@@ -68,7 +68,8 @@ export function createWorld() {
     const around = heading.clone().setY(0).normalize().applyAxisAngle(up, orbit + opening)
     const broadside = Math.sin(orbit) ** 2
     const climb = smoothstep(road.center.y, 3, 10)
-    const radius = 5.75 + 1.12 * climb + 0.55 * Math.sin(t * 0.45) - 1.7 * broadside
+    const facing = smoothstep(-Math.cos(orbit), 0.5, 1)
+    const radius = 5.75 + 1.12 * climb + 0.55 * Math.sin(t * 0.45) - 1.7 * broadside - 1.16 * facing
     camera.position.copy(position).addScaledVector(around, -radius)
     camera.position.y +=
       1.82 +
@@ -81,7 +82,7 @@ export function createWorld() {
     camera.fov = 52 + clamp(speed - 6, 0, 7) + clamp(1.2 - camera.aspect, 0, 0.95) * 24
     camera.updateProjectionMatrix()
     const target = position.clone()
-    target.y += 1.79 + 0.15 * climb - 0.4 * broadside
+    target.y += 1.79 + 0.15 * climb - 0.4 * broadside - 0.33 * facing
     camera.lookAt(target)
     camera.rotateZ(-lean * 0.15)
     updateTerrain(camera, position, road.right)

@@ -303,10 +303,17 @@ export function terrain(scene, art, time, projection) {
   const occlusion = roots()
   function plant(kind, pos, height) {
     if (pos.y < 0.24) return
+    // Keep an open view of the bay at the first bend after the Flyer.
+    if (kind === 'tree' && Math.abs(pos.station - 67) < 9) {
+      pos.station -= 13
+      pos.offset = Math.sign(pos.offset) * 5
+      pos.copy(surface(pos.station, pos.offset))
+    }
     const variation = Math.sin(pos.x * 43 + pos.z * 11)
     if (kind === 'grass' && variation > 0.28) kind = 'ferns'
     if (kind === 'grass' && variation < -0.76) kind = 'flowers'
     if (kind === 'cosmos' && variation < -0.67) kind = 'coral'
+    if (kind === 'cosmos' && variation > 0.63) kind = 'pink'
     if (kind === 'pink' && variation < -0.77) kind = 'flowers'
     if (kind === 'pink' && variation > -0.15) kind = 'coral'
     const scale = art[kind].width / art[kind].height

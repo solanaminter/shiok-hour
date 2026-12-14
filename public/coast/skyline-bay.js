@@ -316,11 +316,8 @@ export function flyer(scene, mats, foliage) {
     rim.link(pearl, polar(a, radius, -0.93), polar(a, radius, 0.93), 0.124)
     rim.link(basalt, joint, polar(a, radius + 0.79, 0), 0.172)
     for (const side of [-1, 1]) {
-      const hub = vec(0, 0, side * 1.58)
       const outer = (angle) => polar(angle, radius, side * 0.86)
       const inner = (angle) => polar(angle, radius - 0.94, 0)
-      rim.link('#818a89', hub, outer(a), 0.042, 'wire')
-      rim.link('#a9adac', hub, outer(a + step / 2), 0.027, 'wire')
       for (let k = 0; k < 2; k++) {
         const start = a + (k * step) / 2,
           end = start + step / 2
@@ -332,6 +329,34 @@ export function flyer(scene, mats, foliage) {
       }
     }
   }
+  // Subpixel cable cylinders sparkle when the wheel is far away. Compute
+  // the fractional coverage of each spoke across a pixel on the wheel plane.
+  const cables = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    uniforms: { pairs: { value: count * 2 } },
+    vertexShader: `
+      varying vec2 radial;
+      void main(){
+        radial = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 radial;
+      uniform float pairs;
+      void main(){
+        float r=max(.01,length(radial));
+        float angle=atan(radial.y,radial.x)*pairs/6.2831853;
+        float d=abs(fract(angle+.5)-.5);
+        float width=max(.001,fwidth(angle));
+        float cable=.052*pairs/(6.2831853*r);
+        float coverage=clamp((cable-d)/width+.5,0.,1.);
+        coverage=min(coverage,2.*cable/width);
+        gl_FragColor=vec4(.24,.23,.24,coverage*.74);
+      }`,
+  })
+  wheel.add(new T.Mesh(new T.CircleGeometry(radius, 112), cables))
   rim.finish(wheel)
   for (const side of [-1, 1]) {
     const hub = vec(0, 0, side * 2.28)

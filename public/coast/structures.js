@@ -46,10 +46,10 @@ function headlands(scene, mats, foliage, crag) {
   foliage.finish(scene)
 }
 
-function promenade(scene, mats, crag) {
+function promenade(scene, mats) {
   const random = randomSequence(1982)
   const shapes = {
-    crag: [crag, mats.rock],
+    crag: [new T.IcosahedronGeometry(1, 2), mats.rock],
     timber: [new T.BoxGeometry(), mats.wood],
   }
   const steel = '#778182'
@@ -123,11 +123,16 @@ function promenade(scene, mats, crag) {
           else wet = mid
         }
         const rim = ground(frame, side * dry)
-        const radius = 0.6 + shore() * 1.23
+        const radius = 0.38 + shore() * 0.77
         build.add('crag', '#947968', rim, [radius, radius * 0.61, radius * 1.3], yaw(i * 6.7))
+        // Bank stones sit in uneven groups, with the tallest side buried.
         if (exposed) {
-          const rise = ground(frame, side * (dry - 0.85))
-          build.add('crag', '#6b7058', rise, [radius * 1.2, radius * 1.5, radius], yaw(i * 2))
+          for (let j = 0; j < 3; j++) {
+            const rise = ground(frame, side * (dry - shore() * 0.72))
+            rise.addScaledVector(frame.tangent, shore() * 2.3 - 1.15)
+            const r = 0.21 + shore() * 0.65
+            build.add('crag', j ? '#aa9276' : '#797b76', rise, [r, r * 0.7, r * 0.83], yaw(i + j))
+          }
         }
         for (const offset of [5.2, 7, 9, 12, 14, 16, 18]) {
           const p = ground(frame, (offset + random()) * side)
@@ -170,7 +175,7 @@ export function structures(scene) {
   garden(scene, mats, foliage, crag, vec(-102, 32, 71), 12, 394, falls)
   waterfalls(scene, mats, falls)
   headlands(scene, mats, foliage, crag)
-  promenade(scene, mats, crag)
+  promenade(scene, mats)
   return (t) => {
     time.value = t
     turn(t)

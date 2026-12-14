@@ -72,7 +72,8 @@ export function lens(renderer, scene, camera, rider, water, shadow) {
         vec3 centre=col/9.;
         float contrast=length(centre-ring*.25);
         float filterWeight=smoothstep(.045,.27,contrast)*(1.-smoothstep(9.,18.,distanceToLens));
-        col=mix(centre,ring*.25,filterWeight*.58)*(1.-ink*.19)+glow*.024;
+        float detail=smoothstep(.01,.085,dot(p,p));
+        col=mix(centre,ring*.25,filterWeight*(.28+.3*detail))*(1.-ink*.19)+glow*.024;
         col*=1.06-.57*dot(p,p);
         // Gentle highlight shoulder keeps detail in the sky and water.
         vec3 highlights=max(col-.62,0.);

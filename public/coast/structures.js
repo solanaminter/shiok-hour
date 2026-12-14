@@ -58,10 +58,11 @@ function headlands(scene, mats, foliage, crag) {
   foliage.finish(scene)
 }
 
-function promenade(scene, mats, { surface, occlusion }) {
+function promenade(scene, mats, foliage, crag, { surface, occlusion }) {
   const random = randomSequence(1982)
+  const grove = randomSequence(602)
   const shapes = {
-    crag: [new T.IcosahedronGeometry(1, 2), mats.rock],
+    crag: [crag, mats.rock],
     timber: [new T.BoxGeometry(), mats.wood],
   }
   const steel = '#778182'
@@ -87,11 +88,13 @@ function promenade(scene, mats, { surface, occlusion }) {
             const rotation = new T.Quaternion().setFromUnitVectors(up, axis.normalize())
             build.add(
               'timber',
-              teak,
+              i % 3 ? teak : '#af7043',
               last.clone().lerp(post, 0.5),
               [0.116, span + 0.044, 0.116],
               rotation,
             )
+            // Brass ferrules bridge the mitres between lengths of timber.
+            build.add('block', '#c59d67', post, [0.126, 0.078, 0.126], rotation)
             for (const drop of [0.26, 0.51, 0.74]) {
               const a = last.clone().addScaledVector(up, -drop)
               const b = post.clone().addScaledVector(up, -drop)
@@ -144,6 +147,31 @@ function promenade(scene, mats, { surface, occlusion }) {
         }
         const radius = 0.32 + shore() ** 2 * 0.93
         stone(station, dry, radius, '#947968', i * 6.7)
+        // Follow the falling contours with broken granite ledges and sea
+        // hibiscus. These thickets stay visible from across the reservoir.
+        const slope = center.y - surface(station, side * (dry - 1)).y
+        const depth = Math.min(dry - 3.5, 1 + slope * 0.64)
+        if (slope > 1.2 && depth > 0) {
+          const density = 0.6 + 0.4 * Math.cos(station * 0.38 + side)
+          for (let j = 0; j < 5; j++) {
+            const d = (station + grove() * 2.55) % length
+            const x = dry - depth * grove()
+            const root = surface(d, side * x)
+            if (root.y < 0.1) continue
+            const size = 0.59 + grove() * density * 1.63
+            if (j === 0 || grove() < 0.23) {
+              stone(d, x, size, '#776950', d)
+              stone(d + 0.7 * size, x, size * 0.66, '#91846d', d * 2)
+            } else {
+              occlusion.shade(d, side * x, size * 1.65)
+              root.y += size * 0.14
+              foliage.bush(root, size * (1.9 + grove()), size * 1.3, 0.71 + grove() * 0.49)
+              const crest = surface(d, side * (x - 0.6))
+              foliage.bush(crest, size * 1.8, size, 0.94)
+              if (grove() < 0.4) foliage.vine(root, size, size * 1.4, 0.94)
+            }
+          }
+        }
         if (exposed || Math.cos(i * 0.77) > -0.13) {
           for (let j = 0; j < 3; j++) {
             const d = station + shore() * 2.3 - 1.15
@@ -162,6 +190,7 @@ function promenade(scene, mats, { surface, occlusion }) {
     }
     const section = new T.Group()
     build.finish(section)
+    foliage.finish(section)
     section.traverse((object) => object.layers.enable(3))
     scene.add(section)
   }
@@ -183,7 +212,7 @@ export function structures(scene, route) {
   garden(scene, mats, foliage, crag, vec(-102, 32, 71), 12, 394, falls)
   waterfalls(scene, mats, falls)
   headlands(scene, mats, foliage, crag)
-  promenade(scene, mats, route)
+  promenade(scene, mats, foliage, crag, route)
   return (t) => {
     time.value = t
     turn(t)

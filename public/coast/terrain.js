@@ -259,6 +259,8 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
         vec3 col=sampleColor.rgb*lum*vec3(1.1,.98,.87);
         // Vary the pigment of blossoms without tinting the green leaves.
         float bloom=smoothstep(.04,.34,sampleColor.r-sampleColor.g);
+        float white=smoothstep(.58,.9,min(sampleColor.r,sampleColor.b));
+        col+=white*vec3(-.04,-.12,-.22)*warmth;
         col+=vec3(.03,-.095,.13)*bloom*warmth;
         col=mix(col,col.gbr*.85,.06+.055*cos(lum*5.));
         gl_FragColor=vec4(haze(col,dist),1.);
@@ -327,7 +329,7 @@ export function terrain(scene, art, time, projection, { rows, surface, occlusion
         kind = variation < 0.18 ? 'ferns' : 'grass'
         height *= 0.68
       } else if (variation > 0.82) kind = 'coral'
-      else if (variation < -0.69) kind = 'flowers'
+      else if (variation < -0.69) kind = pocket < 0 ? 'flowers' : 'cosmos'
       else if (pocket < -0.66) kind = variation < 0 ? 'pink' : 'cosmos'
       // Flower heads break into smaller groups where the meadow thins.
       const density = Math.sin(pos.x * 3.78 + pos.z * 2.12)

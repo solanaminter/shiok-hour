@@ -270,9 +270,11 @@ export function materials(scene, time) {
     col += (1.-dry)*(.12*edge+gold*pow(max(0.,dot(ray,sun)),18.)*.75);
   `)
   const wood = surface(`
-    vec3 fiber = texture2D(noiseMap,coords.xy*vec2(1.8,.18)).rgb;
-    float lines = sin(48.*coords.x+fiber.r*6.)*(1.-smoothstep(.02,.08,fwidth(coords.x)));
-    col = base*(.64+fiber.g*.68+.056*lines)*(sky+gold*direct+.1);
+    vec3 fiber = texture2D(noiseMap,coords.xy*vec2(.54,1.75)).rgb;
+    float grain = coords.x+.08*fiber.r+.017*sin(coords.y*19.);
+    float lines = sin(42.*grain+fiber.b*5.)*(1.-smoothstep(.02,.08,fwidth(coords.x)));
+    float polish = smoothstep(.38,.49,abs(coords.x-.5));
+    col = base*(.47+fiber.g*.92+.14*lines+.27*polish)*(sky+gold*direct+.1);
     col += .19*edge + gold*pow(max(0.,dot(ray,sun)),17.)*.38;
   `)
   const cabin = surface(`

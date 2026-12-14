@@ -120,32 +120,37 @@ export function scarf(torso) {
   neck.tube('#ef382c', [[-107, -23, 6], [-113, -3, 28], [-99, 32, 58]], 21, 7, 10)
   neck.finish(collar, 'Bias folds and knot', 0.54)
   const tails = new Surface()
-  // Store pattern-space coordinates in position. Copper selvedges and a fine
-  // contrasting border are woven into both sides of each tail.
+  // Cut a rounded bias into the flat pattern so the trim and all the folds
+  // follow the same curve right up to the tip.
+  const rows = 60
   for (const layer of [0, 1]) {
-    tails.grid(layer ? '#c41416' : '#ec1b1c', 20, 42, (u, v, i, j) => {
-      const edge = Math.min(i, 20 - i, 42 - j)
+    const length = layer ? 761 : 1125
+    tails.grid(layer ? '#c41416' : '#ec1b1c', 20, rows, (u, v, i, j) => {
+      const edge = Math.min(i, 20 - i, rows - j)
       const paint = edge === 1 ? '#ffba68' : edge === 3 ? '#ff4b31' : null
-      return [190 * (u - 0.5), layer, 1100 * v, (0.6 + 0.4 * smooth(v, 0, 0.15)) * (edge ? 1 : 0.81), paint]
+      const bias = 54 * (u - 0.24) ** 2 + 23 * (2 * u - 1) ** 8
+      const distance = length * v - bias * smooth(v, 0.72, 1)
+      return [190 * (u - 0.5), layer, distance, (0.6 + 0.4 * smooth(v, 0, 0.15)) * (edge ? 1 : 0.81), paint]
     })
   }
   const stream = deform(tails.finish(collar, 'Silk tails', 0.53))
   return (t, wind) => {
-    stream((x0, layer, z0, p, i) => {
-      const u = x0 / 190, v = z0 / 1100
-      const length = layer ? 761 : 1125
-      const wave = t * 5.4 - 10 * v + layer * 0.65
-      const twist = 0.82 + 0.85 * sin(wave * 0.58 + 0.6) + 0.23 * cos(t * 4.7 - v * 12)
-      const width = (layer ? 134 : 191) * (0.24 + 0.76 * smooth(v, 0, 0.5))
-      const hem = u * width
-      const billow = 13 * sin(wave + 9 * u) + 8 * cos(16 * u - v * 6)
-      const distance = v * (length - 115 * Math.abs(u + 0.28) * v ** 4)
-      const x = -95 - 132 * smooth(v, 0, 0.28) - distance * (0.16 + layer * 0.17 + 0.12 * sin(wave * 0.48))
-      const y = 9 + v * (wind * (91 * sin(wave) + 43 * cos(wave * 1.68)) - 123 * layer)
-        - distance * v * (0.85 - wind * 0.83)
-      p.setXYZ(i, x + hem * cos(twist) - billow * sin(twist),
+    stream((x0, layer, distance, p, i) => {
+      // A gust reaches both tails at the same distance from the knot.
+      // Let the shorter one hang below the main wave, with a slight lag.
+      const u = x0 / 190, v = distance / 1125
+      const gust = t * 5.4 - 8.5 * v
+      const wave = gust - layer * 0.38
+      const twist = 0.84 + 0.62 * sin(gust * 0.58 + 0.6) + 0.16 * cos(t * 4.7 - v * 9)
+      const spread = smooth(v, 0, 0.44)
+      const hem = x0 * (layer ? 0.72 : 1) * (0.24 + 0.76 * spread)
+      const billow = (0.4 + 0.6 * spread) * (11 * sin(wave + 7 * u) + 5 * cos(13 * u - v * 6))
+      const x = -95 - 132 * smooth(v, 0, 0.28) - distance * (0.16 + layer * 0.10 + 0.092 * sin(gust * 0.48))
+      const ripple = 104 * sin(wave) + 17 * cos(wave * 1.65)
+      const y = 9 + v * (wind * ripple - 193 * layer) - distance * v * (0.85 - wind * 0.83)
+      p.setXYZ(i, x - hem * cos(twist) + billow * sin(twist),
         y + hem * sin(twist) + billow * cos(twist),
-        39 + distance * (0.47 + 0.46 * wind) + billow)
+        39 + distance * (0.47 + 0.46 * wind))
     })
   }
 }

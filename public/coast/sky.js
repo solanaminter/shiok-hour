@@ -141,7 +141,7 @@ function flock(scene, time) {
         float id=float(gl_InstanceID);
         float group=floor(id/8.);
         float bird=mod(id,8.);
-        float turn=group*2.4+.078*time+bird*.052;
+        float turn=group*2.4+.078*time+bird*.052+.32;
         vec3 center=vec3(71.,13.+mod(group*11.,17.)+sin(turn*4.+bird),-30.);
         center.xz+=vec2(cos(turn),sin(turn))*(63.+mod(group*32.,62.)+abs(bird-3.)*3.);
         vec3 p=position;

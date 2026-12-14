@@ -62,7 +62,10 @@ export function createWorld() {
     const heading = at(distance + 6)
       .center.sub(at(distance - 8).center)
       .normalize()
-    const around = heading.clone().setY(0).normalize().applyAxisAngle(up, orbit)
+    // Begin over the rider's shoulder with the Flyer beside her, then glide
+    // into the centre of the trail as she rounds the bend.
+    const opening = (1 - smoothstep(t, 0, 4)) * 0.13 * smoothstep(w / h, 0.75, 1.6)
+    const around = heading.clone().setY(0).normalize().applyAxisAngle(up, orbit + opening)
     const broadside = Math.sin(orbit) ** 2
     const climb = smoothstep(road.center.y, 3, 10)
     const radius = 5.75 + 1.12 * climb + 0.55 * Math.sin(t * 0.45) - 1.7 * broadside

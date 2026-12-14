@@ -69,6 +69,21 @@ export function panels(material) {
     coords.push(u, v, u + width, v, u + width, v + height, u, v + height)
     indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
+  // Share vertices within a curved panel so its normal varies continuously.
+  function curved(columns, rows, sample, tint) {
+    color.set(tint)
+    const stride = columns + 1
+    for (let y = 0; y <= rows; y++) {
+      for (let x = 0; x <= columns; x++) {
+        const i = positions.length / 3
+        const p = sample(x / columns, y / rows)
+        positions.push(p.x, p.y, p.z)
+        colors.push(color.r, color.g, color.b)
+        coords.push(x / columns, y / rows)
+        if (x && y) indices.push(i - stride - 1, i - stride, i, i - stride - 1, i, i - 1)
+      }
+    }
+  }
   function finish(parent) {
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
@@ -78,7 +93,7 @@ export function panels(material) {
     geometry.computeVertexNormals()
     parent.add(new T.Mesh(geometry, material))
   }
-  return { quad, finish }
+  return { quad, curved, finish }
 }
 
 export function paint(width, height, draw, repeat = true) {

@@ -161,7 +161,7 @@ function landscape(scene, art, shadows, projection, rows, occlusion, time) {
         float foot=length(vec2(local.x,abs(local.y)-.56)*vec2(8.,4.));
         col*=.61+.39*smoothstep(.0,1.,foot);
         float ao=texture2D(occlusion,vec2(.5+path.x/48.,path.y/${length})).r;
-        col*=.5+.5*ao;
+        col*=mix(vec3(.26,.32,.43),vec3(1.),ao);
         vec2 sunUV=(sunCamera*vec4(world,1.)).xy*.5+.5;
         if(length(rel)<8.){
           float penumbra=(.00031+.00052*length(rel));
@@ -224,9 +224,10 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
       uniform float time,limit,anchor;
       attribute vec3 base,params;
       varying vec2 vUv;
-      varying float dist,lum;
+      varying float dist,lum,warmth;
       void main(){
-        dist=distance(cameraPosition,base);
+        // Keep the full silhouette in the orthographic sun pass.
+        dist=projectionMatrix[3][3]==1. ? 10. : distance(cameraPosition,base);
         vec4 view=viewMatrix*vec4(base,1.);
         if(dist>limit||view.z>-.3||abs(view.x)*projectionMatrix[0][0]>-view.z+params.x*2.){
           gl_Position=vec4(0.,0.,2.,1.);return;
@@ -242,19 +243,23 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
         local=mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*local;
         vec3 p=base+across*size*(local.x+gust*uv.y*uv.y*min(1.,2./params.x));
         p.y+=size*local.y;
-        lum=params.z*(.48+.76*uv.y);
+        lum=params.z*(.39+.88*uv.y);
+        warmth=limit==74. ? sin(base.x*3.7+base.z*2.1) : 0.;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader: `
       uniform sampler2D picture;
       varying vec2 vUv;
-      varying float dist,lum;
+      varying float dist,lum,warmth;
       ${haze}
       void main(){
         vec4 sampleColor=texture2D(picture,vUv);
         float fringe=.09+.105*abs(vUv.x-.5)+.046*sin(21.*vUv.x);
         if(sampleColor.a*smoothstep(.0,fringe,vUv.y)<.46)discard;
         vec3 col=sampleColor.rgb*lum*vec3(1.1,.98,.87);
+        // Vary the pigment of blossoms without tinting the green leaves.
+        float bloom=smoothstep(.04,.34,sampleColor.r-sampleColor.g);
+        col+=vec3(.03,-.095,.13)*bloom*warmth;
         col=mix(col,col.gbr*.85,.06+.055*cos(lum*5.));
         gl_FragColor=vec4(haze(col,dist),1.);
       }`,
@@ -284,7 +289,7 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
     sphere.radius += Math.max(...cell.map((p) => p[3] * 2))
     geometry.boundingSphere = sphere
     const group = new T.Mesh(geometry, mat)
-    if (limit > 100) group.layers.enable(3)
+    if (limit >= 74) group.layers.enable(3)
     scene.add(group)
     patches.push({ group, sphere, limit })
   }
@@ -303,6 +308,7 @@ export function terrain(scene, art, time, projection, { rows, surface, occlusion
     flowers: [],
   }
   const shadows = []
+  const understory = randomSequence(8234)
   function plant(kind, pos, height) {
     if (pos.y < 0.24) return
     // Keep an open view of the bay at the first bend after the Flyer.
@@ -343,6 +349,22 @@ export function terrain(scene, art, time, projection, { rows, surface, occlusion
       (kind === 'grass' ? 1.78 : 1) * scale * flip * (1 + 0.19 * Math.sin(pos.x * 32)),
       (kind === 'grass' ? 0.49 : 0.76) + random() * 0.36,
     ])
+    // Ground cover at the base of the taller blooms, rooted on the same
+    // triangles even where the ground drops steeply towards the water.
+    if (size > 0.64 && ['pink', 'coral', 'flowers'].includes(kind)) {
+      for (const side of [-1, 1]) {
+        const root = surface(pos.station, pos.offset + side * size * 0.23)
+        const rise = 0.23 + 0.38 * understory()
+        kinds.ferns.push([
+          root.x,
+          root.y - 0.12 * rise,
+          root.z,
+          rise,
+          side * (1.1 + understory()),
+          0.72 + 0.21 * understory(),
+        ])
+      }
+    }
     if (kind === 'tree' || kind === 'palm')
       shadows.push([pos, size * (kind === 'tree' ? 0.49 : 0.23)])
   }
@@ -490,8 +512,8 @@ function verge(scene, patches, time, random, surface) {
     for (let j = 0; j < 50; j++) {
       const station = (length * (i + j / 50)) / count
       for (const side of [-1, 1]) {
-        for (let k = 0; k < 19; k++) {
-          const dist = 1.88 + random() * 0.24 + k * 0.24
+        for (let k = 0; k < 25; k++) {
+          const dist = 1.88 + random() * 0.24 + k * 0.24 + Math.max(k - 17, 0) * 0.53
           const pos = surface(station, dist * side)
           if (pos.y < 0.1) continue
           const size = (0.18 + random() * 0.29) * T.MathUtils.smoothstep(dist, 1.9, 2.75)

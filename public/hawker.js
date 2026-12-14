@@ -85,6 +85,46 @@ function stallSigns() {
   return c.canvas
 }
 
+// Extend the roof into shadow and bring the breakfast table back into the
+// foreground. This gives the vertical camera room to see both rows of signs.
+const padding = 768
+const aisleHeight = 1286 + 2 * padding
+function hawkerPlate() {
+  const plate = document.createElement('canvas')
+  plate.width = 2304
+  plate.height = aisleHeight
+  const c = plate.getContext('2d')
+  const stalls = stallSigns()
+  c.translate(0, padding)
+  c.fillStyle = '#130f0c'
+  c.fillRect(0, -padding, plate.width, plate.height)
+  c.save()
+  c.scale(1, -1)
+  c.drawImage(stalls, 0, 0, 2304, 204, 0, 0, 2304, padding)
+  c.restore()
+  const shade = c.createLinearGradient(0, 0, 0, -padding)
+  shade.addColorStop(0, '#180f0800')
+  shade.addColorStop(0.32, '#100d0cd9')
+  shade.addColorStop(1, '#070708')
+  c.fillStyle = shade
+  c.fillRect(0, -padding, plate.width, padding)
+  c.drawImage(stalls, 0, 0)
+  const sun = c.createRadialGradient(1152, 542, 58, 1152, 542, 347)
+  sun.addColorStop(0, '#bc62274d')
+  sun.addColorStop(1, '#b95e2000')
+  c.fillStyle = sun
+  c.fillRect(793, 188, 720, 710)
+  c.filter = 'blur(14px)'
+  c.drawImage(art.kopi, -218, 1218, 2740, 980)
+  return plate
+}
+
+function aislePullback(aspect, phase) {
+  const portrait = 1 - T.MathUtils.smoothstep(aspect, 0.48, 1.08)
+  const dive = T.MathUtils.smoothstep(phase, 0.39, 0.94)
+  return mix(1, 2.17 * magnification ** (0.87 * phase), portrait * (1 - dive))
+}
+
 // Pin the fine dust to the spiral arms so it rolls and magnifies with the plate.
 function starField() {
   const c = printPlate(art.kopiGalaxy)
@@ -126,26 +166,17 @@ const openings = {
     x: 0.092,
     y: -0.122,
     depth: 0.86,
-    path: new Path2D(`
-      M1229 392 L1314 390 1314 396 1307 396 1318 610 1296 610 1290 618
-      1290 628 1286 628 1286 620 1268 620 1267 598 1256 594 1247 598
-      1247 622 1240 622 1230 613 Z
-    `),
   },
 }
 
-// Both apertures fit in the same 512 pixel crop. Pack them into separate
-// channels, keeping the mask fixed to the photographed edges during parallax.
+// Keep the aisle mask fixed to the photographed edges during parallax.
 function passageMask() {
   const c = document.createElement('canvas').getContext('2d')
   c.canvas.width = c.canvas.height = 512
   c.fillRect(0, 0, 512, 512)
   c.translate(-896, -350)
-  c.globalCompositeOperation = 'lighter'
-  c.fillStyle = '#f00'
+  c.fillStyle = '#fff'
   c.fill(openings[2].path)
-  c.fillStyle = '#0f0'
-  c.fill(openings[3].path)
   return new T.CanvasTexture(c.canvas)
 }
 
@@ -158,7 +189,7 @@ const diveShader = /* glsl */ `
   uniform int scene, nextScene;
   uniform vec2 tilt;
   uniform sampler2D apertures;
-  uniform float approach;
+  uniform float approach, pullback;
 
   mat2 turn(float angle) {
     float s = sin(angle), c = cos(angle);
@@ -189,6 +220,7 @@ const diveShader = /* glsl */ `
   }
 
   vec4 expose(sampler2D photo, int id, vec2 p, float age, float edge) {
+    if (id==2 && id!=scene) p *= pullback;
     float d = length(p);
     float travel = smoothstep(0.,.63,age);
     vec2 focus = target(id)*travel;
@@ -214,11 +246,17 @@ const diveShader = /* glsl */ `
       }
     }
     if (id==3) {
-      float waves = sin(p.y*532.+clock*2.1+sin(64.*p.x+clock));
-      p.y += smoothstep(.17,.42,p.y)*waves*.0034;
+      // Two crossing fields of short wavelets disturb the sun path without
+      // folding the photograph into repeating horizontal bands.
+      float water = smoothstep(.18,.37,p.y);
+      vec2 swell = p*vec2(39.,146.);
+      float chop = noise(swell+vec2(.5,-1.)*clock)-.5;
+      float glint = noise(swell*2.17+vec2(-.8,.65)*clock+chop)-.5;
+      p += water * vec2(.003*chop+.0018*glint,.0026*chop-.001*glint);
     }
     // Compress the far periphery into the available negative as the iris opens.
     vec2 offset = p / vec2(film,1.);
+    if (id==2) offset.y *= 1286./${aisleHeight}.;
     vec2 margin = max(vec2(0.),abs(offset)-.42);
     vec2 uv = .5 + sign(offset)*(min(abs(offset),vec2(.42)) + .077*margin/(margin+.077));
     uv.y = 1. - uv.y;
@@ -241,10 +279,10 @@ const diveShader = /* glsl */ `
       color += lights*.11*sin(2.8*clock+noise(p*140.)*9.);
     }
     float gap = 0.;
-    if (id==scene && (id==2 || id==3)) {
+    if (id==scene && id==2) {
       vec2 crop = (p*1286. + vec2(256.,293.)) / 512.;
       vec4 mask = texture2D(apertures,vec2(crop.x,1.-crop.y));
-      gap = id==2 ? mask.r : mask.g;
+      gap = mask.r;
     }
     return vec4(color,gap);
   }
@@ -262,7 +300,12 @@ const diveShader = /* glsl */ `
       bool passage = scene==2 || scene==3;
       // Travel more slowly on the other side of the opening, arriving at
       // the normal plate scale exactly when the textures exchange places.
-      if (passage) incoming *= pow(ratio,.72*(phase-1.));
+      // Even at the railing the bottom of the bay must cover the diners.
+      if (passage) {
+        float farScale = pow(ratio,.28+.72*phase);
+        if (scene==2) farScale = min(max(2.84*approach,scale/${lens}),farScale);
+        incoming = (p-axis)*farScale;
+      }
       vec3 b = expose(back,nextScene,incoming,phase-1.,edge).rgb;
       // Let the next view first appear as a reflection. Carry the rippled
       // transition out past the edges before exchanging the two textures.
@@ -277,19 +320,27 @@ const diveShader = /* glsl */ `
       // A rolling, elliptical edge follows the crema all the way round.
       float border = scene==1 ? rim+.04*ripple : max(abs(r.x),abs(r.y));
       matte *= mix(1.-smoothstep(.32,.49,border),1.,smoothstep(.8,1.,phase));
-      if (passage) {
+      if (scene==2) {
         float light = phase - .095*rim + .025*ripple;
         reveal = smoothstep(.33,.55,light);
         matte = reveal*foreground.a;
       }
+      if (scene==3) {
+        // Dissolve through the sun. The first city lights only glimmer
+        // in the glass, then the glow spreads over the entire SkyPark.
+        float spread = smoothstep(.52,.93,phase);
+        float halo = length(incoming*vec2(1.,.66)) + .045*ripple;
+        float window = 1.-smoothstep(.012+.18*spread,.16+.32*spread,halo);
+        float glass = smoothstep(.14,.7,a.r) * exp(-7.*halo);
+        reveal = smoothstep(.36,.68,phase);
+        matte = mix(reveal*window,1.,smoothstep(.7,.94,phase));
+        a += (1.-a) * b * glass * smoothstep(.26,.5,phase)*.54;
+        b = mix(b,vec3(1.,.66,.29),.36*(1.-spread));
+      }
       a = mix(a,b,matte);
       float bloom = matte*(1.-matte);
-      a += bloom * vec3(.48,.26,.12);
-      if (passage) {
-        float flare = exp(-abs(incoming.y)*24.) * exp(-abs(incoming.x)*1.6);
-        a += vec3(.39,.24,.12)*flare*sin(3.14159*reveal);
-        a += vec3(.65,.45,.32)*bloom;
-      }
+      if (passage) a += (1.-a)*bloom*vec3(.75,.35,.1);
+      else a += bloom * vec3(.48,.26,.12);
     }
     a *= 1.04-.33*edge;
     a += .015*(hash(gl_FragCoord.xy+floor(clock*24.))-.5);
@@ -320,6 +371,7 @@ function createLens(photos) {
     tilt: { value: new T.Vector2() },
     apertures: { value: passageMask() },
     approach: { value: 1 },
+    pullback: { value: 1 },
   }
   const material = new T.ShaderMaterial({
     uniforms,
@@ -354,6 +406,7 @@ function createLens(photos) {
       uniforms.phase.value = phase
       uniforms.scale.value = zoom
       uniforms.approach.value = approach
+      uniforms.pullback.value = aislePullback(w / h, 0)
       uniforms.rush.value = rush
       uniforms.tilt.value.set(dx, dy)
       renderer.render(quad, camera)
@@ -375,7 +428,7 @@ function createLens(photos) {
 // The same log camera on machines without WebGL, using an offscreen alpha matte.
 function opticalPrint({ c, w, h, t }, state, photos, buffer) {
   const { index, next, phase, zoom, dx, dy, approach } = state
-  const width = (h * zoom * photos[index].width) / photos[index].height
+  const width = (h * zoom * photos[0].width) / photos[0].height
   const opening = openings[index]
   const travel = T.MathUtils.smoothstep(phase, 0, 0.63)
   const centerX = w / 2 + dx * h
@@ -392,29 +445,32 @@ function opticalPrint({ c, w, h, t }, state, photos, buffer) {
   function print(ctx, id, scale, age) {
     ctx.save()
     align(ctx)
+    if (id === 2 && id !== index) scale /= aislePullback(w / h, 0)
     ctx.scale(scale, scale)
     if (opening && id === index) ctx.translate(-opening.x * h * zoom, -opening.y * h * zoom)
     if (id === 1 || id === 5) ctx.rotate(age * 0.42)
-    ctx.drawImage(photos[id], -width / 2, (-h * zoom) / 2, width, h * zoom)
+    const height = h * zoom * (id === 2 ? aisleHeight / 1286 : 1)
+    ctx.drawImage(photos[id], -width / 2, -height / 2, width, height)
     ctx.restore()
   }
   print(c, index, 1 / approach, phase)
   if (phase < 0.25) return
-  if (opening) {
-    const size = (h * zoom) / (approach * photos[index].height)
+  if (opening?.path) {
+    const size = (h * zoom) / (approach * 1286)
     const viewTransform = c.getTransform()
     c.save()
     align(c)
     c.scale(size, size)
     c.translate(
-      -photos[index].width / 2 - opening.x * photos[index].height,
-      -(0.5 + opening.y) * photos[index].height,
+      -photos[index].width / 2 - opening.x * 1286,
+      -(0.5 + opening.y) * 1286,
     )
     c.clip(opening.path)
     c.setTransform(viewTransform)
     c.globalAlpha = T.MathUtils.smoothstep(phase, 0.32, 0.61)
     // Keep the far plate large enough to cover the visible aperture.
-    const cover = Math.min(0.31 / approach, 1 / magnification ** phase)
+    const limit = Math.max(2.84 * approach, zoom / lens)
+    const cover = 1 / Math.min(limit, magnification ** (0.28 + 0.72 * phase))
     print(c, next, cover, phase - 1)
     c.restore()
     return
@@ -427,27 +483,31 @@ function opticalPrint({ c, w, h, t }, state, photos, buffer) {
   layer.save()
   layer.setTransform(c.getTransform())
   layer.clearRect(0, 0, w, h)
-  print(layer, next, 1 / magnification, phase - 1)
-  const radius = (h * zoom) / magnification
+  const sun = index === 3
+  const ratio = sun ? magnification ** (0.28 + 0.72 * phase) : magnification
+  print(layer, next, 1 / ratio, phase - 1)
+  const radius = (h * zoom) / ratio
   align(layer)
-  layer.scale(width / (h * zoom), 1)
+  layer.scale(sun ? 0.7 : width / (h * zoom), 1)
   // Fade the mask out as the new image fills the viewport.
-  layer.globalAlpha = 1 - T.MathUtils.smoothstep(phase, 0.88, 1)
+  layer.globalAlpha = 1 - T.MathUtils.smoothstep(phase, sun ? 0.7 : 0.88, 1)
   layer.globalCompositeOperation = 'destination-out'
   const inverse = layer.createRadialGradient(0, 0, 0, 0, 0, radius * 0.48)
-  inverse.addColorStop(0.12 + 0.49 * phase, 'transparent')
+  inverse.addColorStop(sun ? 0 : 0.12 + 0.49 * phase, 'transparent')
   inverse.addColorStop(1, 'black')
   layer.fillStyle = inverse
   layer.fillRect(-w, -h, 2 * w, 2 * h)
   layer.restore()
   c.save()
-  c.globalAlpha = T.MathUtils.smoothstep(phase, 0.25, 0.59)
+  c.globalAlpha = sun
+    ? T.MathUtils.smoothstep(phase, 0.36, 0.73)
+    : T.MathUtils.smoothstep(phase, 0.25, 0.59)
   c.drawImage(buffer, 0, 0, w, h)
   c.restore()
 }
 
 export function kopi() {
-  const photos = [art.kopi, art.crema, stallSigns(), art.city, art.strait, starField()]
+  const photos = [art.kopi, art.crema, hawkerPlate(), art.city, art.strait, starField()]
   const buffer = document.createElement('canvas')
   let camera
   try {
@@ -469,7 +529,8 @@ export function kopi() {
     const index = level % photos.length
     const next = (index + 1) % photos.length
     const full = Math.max(1, (w * photos[0].height) / (h * photos[0].width))
-    const zoom = lens * full * magnification ** phase
+    const pullback = index === 2 ? aislePullback(w / h, phase) : 1
+    const zoom = (lens * full * magnification ** phase) / pullback
     if (index !== state.index && held && state.index !== undefined) {
       const pitch = [262, 330, 392, 494, 587, 784][index]
       view.tone?.(pitch, pitch * 0.99, 0.64)
@@ -522,19 +583,11 @@ function fractureMap(c) {
     for (let col = 0; col < 16; col++) {
       const x = 268 + col * 18 + random(-7, 7)
       const y = 246 + row * 18 + random(-6, 6)
-      if (c.isPointInPath(sundae, x, y)) cells.push({ x, y, row, depth: random(16, 37) })
+      if (c.isPointInPath(sundae, x, y)) cells.push({ x, y, row, depth: random(27, 39) })
     }
   }
   for (const cell of cells) {
-    // Nearby bites overlap. Leave an uneven, rounded edge in the syrup.
-    cell.bite = new Path2D()
-    for (let i = 0; i < 55; i++) {
-      const angle = (i * tau) / 55
-      const r = random(15, 19)
-      cell.bite.lineTo(cell.x + r * Math.cos(angle), cell.y + r * Math.sin(angle))
-    }
-    cell.bite.closePath()
-    cell.below = cells.filter((b) => b.row === cell.row + 1 && Math.abs(b.x - cell.x) < 25)
+    cell.below = cells.filter((b) => b.row === cell.row + 1 && Math.abs(b.x - cell.x) < 20)
   }
   return cells
 }
@@ -545,33 +598,55 @@ function joinIce(a, b) {
   return Math.min(a, b) - (overlap * overlap) / 48
 }
 
-// The two profiles converge on a clump's edge. Where a whole section has
-// broken away, leave the syrup visible between the surviving scoops.
-function scoop(cells) {
+// Measure the lit outline once so the cut rounds into the actual sides
+// of the photographed mound instead of terminating in a vertical slice.
+function silhouette() {
+  const c = document.createElement('canvas').getContext('2d')
+  c.canvas.width = 311
+  c.canvas.height = 286
+  c.translate(-250, -230)
+  c.fill(sundae)
+  const pixels = c.getImageData(0, 0, 311, 286).data
+  const top = Array.from({ length: 311 }, (_, x) => {
+    let y = 0
+    while (y < 286 && pixels[4 * (y * 311 + x) + 3] < 128) y++
+    return y + 230
+  })
+  return top.map((y, x) => {
+    let shoulder = y
+    for (let i = -18; i <= 18; i++) {
+      shoulder = Math.max(shoulder, (top[x + i] ?? 516) - 2.6 * Math.abs(i))
+    }
+    return shoulder
+  })
+}
+
+function scoop(cells, outline) {
   const live = cells.filter((cell) => !cell.gone)
-  const front = new Path2D()
   const back = new Path2D()
   const profile = []
   for (let x = 250; x <= 560; x++) {
     let lip = 540
     let wall = 540
     for (const cell of live) {
-      const dx = x - cell.x
-      lip = joinIce(lip, cell.y - 8 + (dx * dx) / 28)
-      wall = joinIce(wall, cell.y - cell.depth + (dx * dx) / 54)
+      // Narrow at the base of each clump so distant survivors cannot
+      // suspend a strip of ice over the syrup between them.
+      const d = (x - cell.x) / 26
+      const curve = 14 * d * d + 9 * d ** 4
+      lip = joinIce(lip, cell.y - 6 + curve)
+      wall = joinIce(wall, cell.y - cell.depth + curve)
     }
+    const edge = outline[x - 250]
+    wall = -joinIce(-edge, -wall)
+    lip = Math.min(lip, wall + 37)
     profile.push({ x, lip, wall })
-    // A stable, multi-scale crumb edge stays in place between blows.
-    const rough = 0.85 * Math.sin(0.59 * x) + 0.6 * Math.sin(1.37 * x) + 0.4 * Math.sin(4.35 * x)
-    front.lineTo(x, lip + rough)
-    back.lineTo(x, wall - rough)
+    const grain = Math.sin(0.43 * x + Math.cos(x * 0.1)) + 0.47 * Math.sin(1.69 * x)
+    back.quadraticCurveTo(x, wall + grain, x + 0.5, wall + grain)
   }
-  for (const ridge of [front, back]) {
-    ridge.lineTo(560, 540)
-    ridge.lineTo(250, 540)
-    ridge.closePath()
-  }
-  return { front, back, profile }
+  back.lineTo(560, 540)
+  back.lineTo(250, 540)
+  back.closePath()
+  return { back, profile }
 }
 
 // Carry the rose, pandan and palm sugar bands all the way down to the bowl.
@@ -622,40 +697,41 @@ function crushedIce(tile) {
 
 // Shade normal to the cut. The left-facing facets catch the open-air
 // light, while the ice recedes into a cool hollow behind the front lip.
-function shadeScoop(c, profile) {
+function shadeScoop(c, shell, profile) {
   for (let i = 0; i < profile.length - 1; i++) {
     const { x, wall, lip } = profile[i]
     if (wall > 516) continue
     const left = profile[Math.max(0, i - 5)].wall
     const right = profile[Math.min(profile.length - 1, i + 5)].wall
-    const light = clamp(0.52 + (left - right) / 26)
-    const end = Math.min(wall + 64, lip + 6)
-    const shade = c.createLinearGradient(0, wall, 0, end)
-    shade.addColorStop(0, '#fffbd799')
-    shade.addColorStop(0.2, 'rgba(255,244,202,' + light * 0.42 + ')')
-    shade.addColorStop(0.57, 'rgba(58,9,33,' + (0.46 - light * 0.44) + ')')
-    shade.addColorStop(0.85, '#55183358')
-    shade.addColorStop(1, '#66122910')
+    const light = clamp(0.49 + (left - right) / 25 + (400 - x) * 0.002)
+    const shade = c.createLinearGradient(0, wall, 0, Math.max(wall + 8, lip + 5))
+    shade.addColorStop(0, '#fffad1a6')
+    shade.addColorStop(0.17, 'rgba(255,244,202,' + light * 0.51 + ')')
+    shade.addColorStop(0.54, 'rgba(52,15,42,' + (0.58 - light * 0.51) + ')')
+    shade.addColorStop(0.79, 'rgba(39,15,42,' + (0.55 - light * 0.32) + ')')
+    shade.addColorStop(1, '#55183315')
     c.fillStyle = shade
     c.fillRect(x, 230, 1, 286)
+    // Use the same profile for the glaze and the cavity, feathering the
+    // near edge into the unbroken ice over a few crystal diameters.
+    const glaze = shell.createLinearGradient(0, lip - 6, 0, lip + 5)
+    glaze.addColorStop(0, '#000')
+    glaze.addColorStop(1, '#0000')
+    shell.fillStyle = glaze
+    shell.fillRect(x, 230, 1, 286)
   }
 }
 
 // Bake only after a hit. Light grazes the far rim and falls away behind
 // the nearer lip, where the untouched syrup and toppings cast a soft shadow.
-function redrawIce(c, shell, core, cells) {
-  const { front, back, profile } = scoop(cells)
+function redrawIce(c, shell, core, cells, outline) {
+  const { back, profile } = scoop(cells, outline)
   shell.save()
   shell.clearRect(0, 0, shell.canvas.width, shell.canvas.height)
   shell.scale(3, 3)
   shell.translate(-250, -230)
-  shell.clip(front)
   shell.drawImage(art.ice, 0, 0, 800, 800)
   shell.globalCompositeOperation = 'destination-out'
-  const bites = new Path2D()
-  for (const cell of cells) if (cell.gone) bites.addPath(cell.bite)
-  shell.fill(bites)
-  shell.restore()
 
   c.save()
   c.clearRect(0, 0, c.canvas.width, c.canvas.height)
@@ -664,13 +740,14 @@ function redrawIce(c, shell, core, cells) {
   c.clip(sundae)
   c.clip(back)
   c.drawImage(core, 250, 230, 310, 286)
-  shadeScoop(c, profile)
+  shadeScoop(c, shell, profile)
+  shell.restore()
   c.lineJoin = 'round'
-  c.strokeStyle = '#fff8da7d'
-  c.lineWidth = 1.1
+  c.strokeStyle = '#fff8da4a'
+  c.lineWidth = 1.45
   c.stroke(back)
-  c.shadowColor = '#350c22b8'
-  c.shadowBlur = 25
+  c.shadowColor = '#350c2288'
+  c.shadowBlur = 20
   c.shadowOffsetX = 8
   c.shadowOffsetY = -11
   c.drawImage(shell.canvas, 250, 230, 310, 286)
@@ -689,12 +766,41 @@ function fracture(cells, x, y, hit) {
   for (let i = cells.length - 1; i >= 0; i--) {
     const s = cells[i]
     if (broken.length >= live.length - (8 - hit)) break
-    if (!s.gone && s.below.length && s.below.every((base) => base.gone)) {
+    if (!s.gone && s.y < 478 && s.below.every((base) => base.gone)) {
       s.gone = true
       broken.push(s)
     }
   }
   return broken
+}
+
+// Once only the bottom layer is left, individual clumps tumble down
+// onto the toppings. The final hit launches from their new positions.
+function crumble(c, cells, elapsed, atlas, food) {
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i]
+    if (cell.gone) continue
+    cell.startX ??= cell.x
+    cell.startY ??= cell.y
+    const fall = clamp(elapsed * 4.5 - 0.24 * (i % 3))
+    const rest = 492 + 5 * Math.cos(i * 7.3)
+    cell.x = mix(cell.startX, 400, fall * 0.22)
+    cell.y = mix(cell.startY - 9, rest, fall * fall)
+    const { x, y } = cell
+    const topping = x < 405 ? i % 4 : 6
+    const flavor = x < 376 ? 0 : x < 425 ? 1 : 3
+    c.save()
+    c.translate(x, y)
+    oval(c, 2, 7, 14, 4, '#39091750')
+    c.rotate(0.49 * Math.sin(i * 1.7))
+    c.drawImage(food, topping * 112, 0, 112, 112, -15, -15, 30, 30)
+    c.translate(4 * Math.sin(i), -8 - (1 - fall) * 10)
+    c.rotate(i + fall)
+    const sprite = 96 * (flavor + (i % 3) * 4)
+    c.drawImage(atlas, sprite, 0, 96, 96, -12, -10, 24, 20)
+    c.drawImage(atlas, sprite, 0, 96, 96, -13, -16, 11, 11)
+    c.restore()
+  }
 }
 
 // Small uneven rosettes of crushed ice. Sample real syrup and crystals
@@ -772,13 +878,33 @@ function toppings() {
     c.beginPath()
     c.ellipse(0, 0, rx, ry, angle, 0, tau)
     c.clip()
+    if (i === 6) c.globalAlpha = 0.62
     c.drawImage(art.ice, -x, -y, 800, 800)
+    c.globalAlpha = 1
     const glaze = c.createRadialGradient(-2, -2, 2, 0, 0, Math.max(rx, ry))
     glaze.addColorStop(0, '#fff7d609')
-    glaze.addColorStop(1, '#33091c66')
+    glaze.addColorStop(1, i === 6 ? '#f6dda577' : '#33091c66')
     c.fillStyle = glaze
     c.fill()
-    if (i < 4) {
+    if (i === 6) {
+      // The palm seed transmits the warm background through a cool core.
+      c.rotate(angle)
+      const sheen = c.createLinearGradient(0, -ry, 0, ry)
+      sheen.addColorStop(0, '#ffedd2e8')
+      sheen.addColorStop(0.38, '#85c4ce22')
+      sheen.addColorStop(0.74, '#65492e52')
+      sheen.addColorStop(1, '#fff9cebe')
+      c.fillStyle = sheen
+      c.fillRect(-rx, -ry, rx * 2, ry * 2)
+      c.strokeStyle = '#fffff5cd'
+      c.lineCap = 'round'
+      c.lineWidth = 1.3
+      c.beginPath()
+      c.ellipse(0, 0, rx - 2.5, ry - 1.9, 0, 3.56, 4.42)
+      c.stroke()
+      oval(c, -4.6, -5.6, 2.3, 0.92, '#fff', -0.49)
+      oval(c, 6.4, 5.2, 1.8, 0.55, '#fffee9c4', -0.61)
+    } else if (i < 4) {
       c.rotate(angle)
       oval(c, -rx * 0.4, -ry * 0.54, 1.46, 0.42, '#fff4ded6', -0.31)
       oval(c, -rx * 0.4 + 1.92, -ry * 0.54 - 0.45, 0.38, 0.3, '#fff9db')
@@ -866,14 +992,23 @@ function updatePiece(s, dt) {
   }
 }
 
-function syrupSplash(c, s) {
+function syrupStain(c, s) {
   const { x, y, z, time } = s.impact
   const zoom = focalLength / (focalLength - z)
   const spread = zoom * s.radius * mix(0.45, 1, T.MathUtils.smoothstep(s.age - time, 0, 0.14))
   c.save()
   c.translate(400 + (x - 400) * zoom, 400 + (y + s.radius * 0.76 - 400) * zoom)
-  c.scale(spread, spread * 0.32)
-  c.rotate(s.topping * 1.9)
+  // A broad rose pool on the lit side, a thin tea-coloured skid, a
+  // small wet contact mark and a splash of milk on the shaded side.
+  const [width, depth, angle, tint, opacity] = [
+    [1.12, 0.37, 0.14, '#930424', 0.75],
+    [1.26, 0.18, -0.17, '#9c4919', 0.52],
+    [0.55, 0.22, 0.04, '#682535', 0.64],
+    [0.84, 0.34, 0.22, '#f3bf88', 0.62],
+  ][s.topping]
+  c.rotate(angle)
+  c.scale(spread * width, spread * depth)
+  c.rotate(s.topping * 2.8)
   c.save()
   c.beginPath()
   c.moveTo(2.5, 0)
@@ -882,22 +1017,22 @@ function syrupSplash(c, s) {
   c.bezierCurveTo(-2.97, -0.96, -1.1, -1.68, -0.1, -1.3)
   c.bezierCurveTo(0.76, -1.18, 2.65, -1.55, 2.5, 0)
   c.clip()
-  c.globalAlpha = 0.82
+  c.globalAlpha = opacity
   const unit = art.empty.width / 800
   c.drawImage(art.empty, 374 * unit, 488 * unit, 58 * unit, 17 * unit, -3, -2, 6, 4)
   const glaze = c.createRadialGradient(0, 0, 0.4, 0, 0, 2.6)
   glaze.addColorStop(0, '#310412ef')
-  glaze.addColorStop(0.76, '#8c05255e')
-  glaze.addColorStop(1, '#62061fbf')
+  glaze.addColorStop(0.76, tint + 'a8')
+  glaze.addColorStop(1, tint + 'ef')
   c.fillStyle = glaze
   c.fillRect(-3, -2, 6, 4)
   c.restore()
-  for (let i = 0; i < 7; i++) {
-    const a = i * 2.4
+  for (let i = 0; i < 7 - s.topping; i++) {
+    const a = i * 2.4 + s.topping * 0.87
     const r = 2.7 + Math.sin(i * 12.1 + s.topping) * 1.1
     const dx = Math.cos(a) * r
     const dy = Math.sin(a) * r
-    oval(c, dx, dy, 0.48 - i * 0.05, 0.21, '#a61032af', a)
+    oval(c, dx, dy, 0.48 - i * 0.05, 0.21, tint + 'af', a)
     oval(c, dx, dy - 0.09, 0.09, 0.06, '#fff3cfbb')
   }
   c.restore()
@@ -946,26 +1081,109 @@ function contactShadow(c, piece) {
   c.restore()
 }
 
-// Small ejecta are ballistic too. The nearest droplets streak with velocity.
-function spray(drops, x, y, count) {
+// A crown of rose syrup rises from the impact, then subsides into a pair
+// of widening rings. Keep their reflections inside the lip of the bowl.
+function syrupSplash(c, x, elapsed) {
+  if (elapsed > 1.25) return
+  const rise = Math.sin(Math.PI * Math.sqrt(clamp(elapsed / 0.63)))
+  c.save()
+  c.translate(x, 492)
+  c.save()
+  c.beginPath()
+  c.ellipse(400 - x, -1, 116, 15, 0, 0, tau)
+  c.clip()
+  for (const delay of [0, 0.14]) {
+    const age = elapsed - delay
+    if (age < 0) continue
+    const r = 15 + 83 * Math.sqrt(age)
+    c.globalAlpha = clamp(1.1 - age)
+    for (const side of [0, Math.PI]) {
+      c.beginPath()
+      c.ellipse(0, 0, r, r * 0.17, 0, side + 0.1, side + 2.84)
+      c.strokeStyle = '#540b239e'
+      c.lineWidth = 2.4
+      c.stroke()
+      c.strokeStyle = '#fff9dceb'
+      c.lineWidth = 0.95
+      c.stroke()
+    }
+  }
+  c.restore()
+  if (rise > 0.03) {
+    const crown = new Path2D()
+    crown.moveTo(-31, 1)
+    const width = 27 + 13 * rise
+    const tips = [-1, -0.61, -0.29, 0.08, 0.49, 1]
+    const heights = [21, 39, 26, 44, 23, 32]
+    const syrup = c.createLinearGradient(0, -49 * rise, 0, 5)
+    syrup.addColorStop(0, '#ff8c73c4')
+    syrup.addColorStop(0.53, '#cc1133a9')
+    syrup.addColorStop(0.91, '#890822e6')
+    syrup.addColorStop(1, '#ffb3937a')
+    for (let i = 0; i < tips.length; i++) {
+      const dx = tips[i] * width + 3 * Math.sin(i + elapsed * 8)
+      const dy = -heights[i] * rise
+      const trough = (tips[i] + 0.16) * 26
+      const bend = dx * 0.82
+      crown.bezierCurveTo(bend - 3, -13 * rise, bend - 1, dy * 0.81, dx, dy)
+      crown.bezierCurveTo(bend + 2, dy * 0.72, bend + 3, -13 * rise, trough, -10 * rise)
+      oval(c, dx, dy, 1.42, 1.95, '#dc1d42dc', tips[i])
+      oval(c, dx - 0.48, dy - 0.74, 0.58, 0.65, '#fff8db')
+    }
+    crown.quadraticCurveTo(28, 10, -31, 1)
+    c.fillStyle = syrup
+    c.fill(crown)
+    c.strokeStyle = '#fff1ce9e'
+    c.lineWidth = 0.63
+    c.stroke(crown)
+    c.clip(crown)
+    c.globalAlpha = 0.36
+    const unit = art.empty.width / 800
+    c.drawImage(art.empty, 350 * unit, 478 * unit, 84 * unit, 25 * unit, -42, -50 * rise, 84, 56 * rise)
+  }
+  c.restore()
+}
+
+// Bake the curved highlight and transmitted light once per syrup colour.
+function droplets() {
+  const atlas = document.createElement('canvas')
+  atlas.width = 96
+  atlas.height = 32
+  const c = atlas.getContext('2d')
+  const colors = ['#b40738', '#e59424', '#e5c794']
+  for (const color of colors) {
+    const body = c.createRadialGradient(15, 14, 1, 16, 16, 14)
+    body.addColorStop(0, color + '7e')
+    body.addColorStop(0.75, color + 'f6')
+    body.addColorStop(1, '#ffeeb1ce')
+    oval(c, 16, 16, 14, 13, body)
+    oval(c, 12, 9, 5, 2.5, '#fffde9f5', -0.45)
+    oval(c, 21, 24, 4, 1.5, '#ffefc1c4', -0.45)
+    c.translate(32, 0)
+  }
+  return atlas
+}
+
+function spray(drops, x, y, final) {
+  const count = final ? 73 : 48
+  const flavor = final || x < 375 ? 0 : 1
   for (let i = 0; i < count; i++) {
     const angle = random(-3.35, 0.22)
-    const speed = random(85, 620)
-    const red = x < 375
+    const speed = random(85, final ? 470 : 620)
+    const clear = final ? i % 5 === 0 : i % 3 !== 0
     drops.push({
-      x: x + random(-21, 21),
-      y: y + random(-17, 17),
+      x: x + random(-17, 17),
+      y: y + random(-5, 3),
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed - 50,
-      size: random(0.45, 2.85),
+      size: random(0.75, final ? 3.4 : 2.7),
       life: random(0.4, 1.05),
-      color: i % 3 ? '#ffffef' : red ? '#cd0a31' : '#ffbe57',
+      syrup: clear ? 2 : flavor,
     })
   }
 }
 
-function drawSpray(c, drops, dt) {
-  c.save()
+function drawSpray(c, drops, dt, atlas) {
   for (let i = drops.length - 1; i >= 0; i--) {
     const d = drops[i]
     d.life -= dt
@@ -976,13 +1194,16 @@ function drawSpray(c, drops, dt) {
       drops.splice(i, 1)
       continue
     }
-    c.globalAlpha = 0.82 * clamp(d.life * 4)
+    c.save()
+    c.globalAlpha = clamp(d.life * 4)
     const speed = Math.hypot(d.vx, d.vy)
-    oval(c, d.x, d.y, d.size * 0.83 + speed * 0.004, d.size * 0.65, d.color, Math.atan2(d.vy, d.vx))
-    if (d.size > 2)
-      oval(c, d.x - d.size * 0.3, d.y - d.size * 0.2, d.size * 0.37, d.size * 0.22, '#ffffff')
+    const r = d.size
+    const length = r * (1 + speed * 0.0011)
+    c.translate(d.x, d.y)
+    c.rotate(Math.atan2(d.vy, d.vx))
+    c.drawImage(atlas, d.syrup * 32, 0, 32, 32, -length, -r, 2 * length, 2 * r)
+    c.restore()
   }
-  c.restore()
 }
 
 // The square plates share a pair of defocused extensions. Feather the
@@ -1081,11 +1302,14 @@ export function ice() {
   const layer = tile.getContext('2d')
   const shell = tile.cloneNode().getContext('2d')
   const atlas = flakes()
+  const syrup = droplets()
   const food = toppings()
   const core = crushedIce(tile)
+  const outline = silhouette()
   let edges
   let cells = fractureMap(layer)
   let hits = 0
+  let splashX
   let spilled = 0
   let last
   let elapsed = 8
@@ -1126,9 +1350,14 @@ export function ice() {
         if (spilled < (hits === 8 ? 4 : hits - 5)) spillBean(piece, spilled++)
         pieces.push(piece, chip(cell, px, py, hits === 8, true))
       }
-      if (hits < 8) redrawIce(layer, shell, core, cells)
+      if (hits < 7) redrawIce(layer, shell, core, cells, outline)
       const epicentre = broken[Math.floor(broken.length / 2)]
-      spray(drops, epicentre.x, epicentre.y, hits === 8 ? 213 : 88)
+      if (hits === 8) {
+        splashX = clamp(px, 350, 450)
+        spray(drops, splashX, 492, true)
+      } else {
+        spray(drops, epicentre.x, epicentre.y, false)
+      }
       view.tone?.(135 + hits * 24, 52, 0.14)
       view.tone?.(1000 + hits * 150, 415 + hits * 19, 0.12)
     }
@@ -1140,7 +1369,9 @@ export function ice() {
     c.translate(pan - 400, lift - 400)
     if (w < h) edges ??= portraitEdges()
     backdrop(c, w / zoom + 38, drift * 3, hits ? art.empty : art.ice, w < h && edges)
-    if (hits && hits < 8) c.drawImage(tile, 250, 230, 310, 286)
+    if (hits && hits < 7) c.drawImage(tile, 250, 230, 310, 286)
+    if (hits === 7) crumble(c, cells, elapsed, atlas, food)
+    if (hits === 8) syrupSplash(c, splashX, elapsed)
     c.save()
     c.globalCompositeOperation = 'lighter'
     for (let i = 0; i < cells.length; i += 3) {
@@ -1163,7 +1394,7 @@ export function ice() {
       updatePiece(s, step)
       if (!s.sticky && (s.position.z >= 540 || s.age >= 1.95 || s.position.y > 846)) pieces.splice(i, 1)
     }
-    for (const s of pieces) if (s.impact) syrupSplash(c, s)
+    for (const s of pieces) if (s.impact) syrupStain(c, s)
     for (const s of pieces) contactShadow(c, s)
     pieces.sort((a, b) => a.position.z - b.position.z)
     for (const s of pieces) {
@@ -1179,7 +1410,7 @@ export function ice() {
         )
       }
     }
-    drawSpray(c, drops, step)
+    drawSpray(c, drops, step, syrup)
     c.restore()
     hint(
       hits === 8

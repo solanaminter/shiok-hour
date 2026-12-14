@@ -82,8 +82,8 @@ export function atmosphere(scene, art, time) {
         float fresnel=pow(1.-max(.0,-dot(ray,n)),4.);
         vec3 sea=mix(vec3(.001,.142,.268),vec3(.027,.56,.60),.48+swell.b+chop.b*.46);
         vec2 screen=clip.xy/clip.w*vec2(-.5,.5)+.5;
-        vec3 image=texture2D(reflection,screen+slope*.125).rgb;
-        vec3 col=mix(sea,image,.08+.54*fresnel);
+        vec3 image=texture2D(reflection,screen+slope*vec2(.071,.108)).rgb;
+        vec3 col=mix(sea,image,.12+.61*fresnel);
         col+=glints*vec3(4.,2.63,1.2);
         col=mix(col,vec3(.68,.84,.86),smoothstep(75.,340.,length(cameraPosition-p)));
         gl_FragColor=vec4(col,1.);

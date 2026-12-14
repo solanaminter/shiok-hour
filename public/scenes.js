@@ -26,6 +26,8 @@ export const scenes = [
       'cosmos',
       'grass',
       'pink',
+      'coral',
+      'ferns',
     ],
     focus: 33,
   },

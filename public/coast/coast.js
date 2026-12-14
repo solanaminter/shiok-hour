@@ -3,7 +3,7 @@ import { at } from './course.js'
 import { terrain } from './terrain.js'
 import { atmosphere } from './sky.js'
 import { lens } from './lens.js'
-import { breeze } from './breeze.js'
+import { breeze, petals } from './breeze.js'
 import { shoal } from './rays.js'
 import { structures } from './structures.js'
 import { buildCyclist } from './cyclist.js'
@@ -22,11 +22,19 @@ export function createWorld() {
   scene.traverse((object) => object.layers.enable(2))
   const water = atmosphere(scene, art, time)
   const glide = shoal(scene, art['coast/ray.bin'], time)
-  const shadow = { target: new T.WebGLRenderTarget(1024, 1024), matrix: new T.Matrix4() }
+  const shadow = {
+    target: new T.WebGLRenderTarget(1024, 1024, { samples: 4 }),
+    matrix: new T.Matrix4(),
+    surroundings: new T.WebGLRenderTarget(1536, 1536, {
+      depthTexture: new T.DepthTexture(1536, 1536),
+    }),
+    surroundingsMatrix: new T.Matrix4(),
+  }
   const updateTerrain = terrain(scene, art, time, shadow)
   const rider = buildCyclist()
   scene.add(rider.root)
   breeze(scene, time, rider.root)
+  petals(scene, time, rider.root)
   const expose = lens(renderer, scene, camera, rider.root, water, shadow)
   const canvas = renderer.domElement
   canvas.setAttribute('aria-hidden', 'true')

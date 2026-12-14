@@ -65,7 +65,7 @@ export function shoal(scene, data, time) {
           float belly=1.-smoothstep(-.055,.018,local.y+.055*local.x*local.x);
           vec3 skin=mix(vec3(.008,.068,.16),vec3(.64,.73,.74),belly);
           skin+=vec3(.59,.73,.71)*speckle(local.xz*26.)*(1.-belly);
-          if(kind>.5)skin=vec3(.009,.013,.016);
+          if(kind>.5)skin=kind>1.5?vec3(.24,.36,.45):vec3(.009,.013,.016);
           float light=dot(N,normalize(vec3(-.56,.34,-.88)));
           vec3 col=skin*(vec3(.32,.44,.59)+vec3(1.,.69,.36)*max(0.,light));
           col+=vec3(1.,.51,.21)*pow(1.-abs(N.y),4.)*.19;

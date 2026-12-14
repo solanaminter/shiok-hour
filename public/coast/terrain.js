@@ -39,7 +39,40 @@ function trail() {
   return { rows, surface }
 }
 
-function landscape(scene, art, shadows, projection, rows) {
+// A painted occlusion atlas follows the course UVs. The seam repeats with
+// the track, so clumps on either side of the start cast onto the same dirt.
+function roots() {
+  const ground = document.createElement('canvas')
+  ground.width = 256
+  ground.height = 4096
+  const c = ground.getContext('2d')
+  c.fillStyle = 'white'
+  c.fillRect(0, 0, ground.width, ground.height)
+  const spot = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+  spot.addColorStop(0, '#000000a1')
+  spot.addColorStop(0.45, '#00000055')
+  spot.addColorStop(1, '#00000000')
+  c.fillStyle = spot
+  const map = texture(ground)
+  map.flipY = false
+  map.wrapT = T.RepeatWrapping
+  function shade(d, x, r) {
+    c.setTransform(
+      (ground.width * r) / 48,
+      0,
+      0,
+      (ground.height * r) / length,
+      ground.width * (0.5 + x / 48),
+      (ground.height * d) / length,
+    )
+    c.fillRect(-1, -1, 2, 2)
+    if (d < r) c.fillRect(-1, length / r - 1, 2, 2)
+    if (d + r > length) c.fillRect(-1, -length / r - 1, 2, 2)
+  }
+  return { map, shade }
+}
+
+function landscape(scene, art, shadows, projection, rows, occlusion, time) {
   const cyclist = { value: new T.Vector4() }
   const vertices = [],
     coords = [],
@@ -75,8 +108,12 @@ function landscape(scene, art, shadows, projection, rows) {
   const material = new T.ShaderMaterial({
     uniforms: {
       cyclist,
+      occlusion: { value: occlusion },
+      time,
       silhouette: { value: projection.target.texture },
       sunCamera: { value: projection.matrix },
+      canopyCamera: { value: projection.surroundingsMatrix },
+      canopy: { value: projection.surroundings.depthTexture },
       grass: { value: texture(art.meadow, true) },
       road: { value: texture(art.sand, true) },
     },
@@ -93,9 +130,11 @@ function landscape(scene, art, shadows, projection, rows) {
         gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
       }`,
     fragmentShader: `
-      uniform sampler2D grass,road;
+      uniform sampler2D grass,road,occlusion;
+      uniform float time;
       uniform vec4 cyclist;
-      uniform mat4 sunCamera;
+      uniform mat4 sunCamera,canopyCamera;
+      uniform sampler2D canopy;
       uniform sampler2D silhouette;
       varying vec2 path;
       varying vec3 world;
@@ -103,7 +142,9 @@ function landscape(scene, art, shadows, projection, rows) {
       ${haze}
       void main(){
         vec3 leaves=texture2D(grass,world.xz*.25).rgb;
+        // Offset the second sand layer to break the repeated pebble pattern.
         vec3 dirt=texture2D(road,path*.158).rgb;
+        dirt=mix(dirt,texture2D(road,path.yx*.073+vec2(.13,.61)).rgb,.33);
         float grain=texture2D(grass,world.xz*.39).g;
         float edge=abs(path.x)+1.1*(grain-.65)+.13*sin(path.y*2.)+.22*cos(path.y*.43);
         vec3 meadow=mix(vec3(.39,.54,.215),leaves,.48)*vec3(1.25,1.05,.71)*(.71+.51*grain);
@@ -114,13 +155,38 @@ function landscape(scene, art, shadows, projection, rows) {
         vec2 rel=world.xz-cyclist.xy;
         vec2 local=vec2(dot(rel,cyclist.zw),dot(rel,vec2(-cyclist.w,cyclist.z)));
         float contact=length(local*vec2(3.3,1.05));
-        col*=.59+.41*smoothstep(.05,1.,contact);
+        col*=.56+.44*smoothstep(.05,1.,contact);
+        float foot=length(vec2(local.x,abs(local.y)-.56)*vec2(8.,4.));
+        col*=.61+.39*smoothstep(.0,1.,foot);
+        float ao=texture2D(occlusion,vec2(.5+path.x/48.,path.y/${length})).r;
+        col*=.62+.38*ao;
         vec2 sunUV=(sunCamera*vec4(world,1.)).xy*.5+.5;
-        if(max(abs(sunUV.x-.5),abs(sunUV.y-.5))<.49 && length(rel)<7.){
-          float value=texture2D(silhouette,sunUV).r;
-          col*=mix(vec3(.39,.48,.58),vec3(1.),value);
+        if(length(rel)<8.){
+          float penumbra=(.00031+.00052*length(rel));
+          vec2 offset=vec2(penumbra,0.);
+          float value=texture2D(silhouette,sunUV).r*.28;
+          value+=.18*(texture2D(silhouette,sunUV+offset).r+
+                     texture2D(silhouette,sunUV-offset).r+
+                     texture2D(silhouette,sunUV+offset.yx).r+
+                     texture2D(silhouette,sunUV-offset.yx).r);
+          value=mix(value,1.,smoothstep(5.5,8.,length(rel)));
+          col*=mix(vec3(.51,.57,.71),vec3(1.),value);
         }
-        col*=light*(.7+.3*smoothstep(.0,.72,abs(edge-2.28)));
+        vec3 shadeUV=(canopyCamera*vec4(world,1.)).xyz*.5+.5;
+        float border=max(abs(shadeUV.x-.5),abs(shadeUV.y-.5));
+        if(border<.49){
+          float shade=0.;
+          for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
+            float depth=texture2D(canopy,shadeUV.xy+vec2(float(x),float(y))/1536.).r;
+            shade+=step(depth+.00035,shadeUV.z);
+          }
+          shade*=(1.-smoothstep(.37,.49,border))/9.;
+          col*=mix(vec3(1.),vec3(.59,.68,.8),shade);
+        }
+        float cloud=sin(world.x*.22+world.z*.17-time*.58)+cos(world.z*.19+time*.23);
+        float dapple=smoothstep(.93,1.61,cloud+grain*.51);
+        col*=mix(vec3(1.),vec3(.78,.86,.96),dapple);
+        col*=light*(.78+.22*smoothstep(.0,.72,abs(edge-2.28)));
         gl_FragColor=vec4(haze(col,length(cameraPosition-world)),1.);
       }`,
   })
@@ -211,6 +277,7 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
     sphere.radius += Math.max(...cell.map((p) => p[3] * 2))
     geometry.boundingSphere = sphere
     const group = new T.Mesh(geometry, mat)
+    if (limit > 100) group.layers.enable(3)
     scene.add(group)
     patches.push({ group, sphere, limit })
   }
@@ -219,21 +286,36 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
 export function terrain(scene, art, time, projection) {
   const { rows, surface } = trail()
   const random = randomSequence(431)
-  const kinds = { grass: [], tree: [], palm: [], pink: [], cosmos: [], flowers: [] }
+  const kinds = {
+    ferns: [],
+    coral: [],
+    grass: [],
+    tree: [],
+    palm: [],
+    pink: [],
+    cosmos: [],
+    flowers: [],
+  }
   const shadows = []
+  const occlusion = roots()
   function plant(kind, pos, height) {
     if (pos.y < 0.24) return
+    const variation = Math.sin(pos.x * 43 + pos.z * 11)
+    if (kind === 'grass' && variation > -0.45) kind = 'ferns'
+    if (kind === 'pink' && variation > -0.15) kind = 'coral'
     const scale = art[kind].width / art[kind].height
     const flip = random() > 0.5 ? 1 : -1
     const size = height * (0.72 + random() * 0.55)
     const sink = kind === 'grass' ? 0.39 : 0.095
+    if (pos.station !== undefined)
+      occlusion.shade(pos.station, pos.offset, size * (kind === 'tree' ? 0.17 : 0.69))
     kinds[kind].push([
       pos.x,
       pos.y - sink * size,
       pos.z,
       size,
       (kind === 'grass' ? 1.78 : 1) * scale * flip * (1 + 0.19 * Math.sin(pos.x * 32)),
-      0.81 + random() * 0.29,
+      (kind === 'grass' ? 0.49 : 0.81) + random() * 0.29,
     ])
     if (kind === 'tree' || kind === 'palm')
       shadows.push([pos, size * (kind === 'tree' ? 0.49 : 0.23)])
@@ -243,7 +325,7 @@ export function terrain(scene, art, time, projection) {
     for (const sign of [-1, 1]) {
       const field = Math.sin(0.06 * s + sign * 2) + 0.33 * Math.sin(0.21 * s)
       const shade = Math.sin(s * 0.036) * sign
-      const point = (x) => surface(s, sign * x)
+      const point = (x) => Object.assign(surface(s, sign * x), { station: s, offset: sign * x })
       const bank = point(6).y - frame.center.y
       const low = bank < -0.64
       const border = 1.96 + 0.32 * Math.cos(0.42 * s + sign) + 0.35 * Math.sin(0.16 * s)
@@ -255,7 +337,11 @@ export function terrain(scene, art, time, projection) {
         const height = (low ? 0.32 : 0.68) + field * 0.23 + 0.17 * Math.sin(s * 0.64)
         if (random() < 0.79) plant(color, point(border + 0.28 + random() * 1.47), height)
         if (random() < 0.75)
-          plant(color === 'cosmos' ? 'flowers' : color, point(3.6 + random() * 2.7), height * 1.18)
+          plant(
+            color === 'cosmos' || Math.cos(s * 1.4) > 0 ? 'flowers' : color,
+            point(3.6 + random() * 2.7),
+            height * 1.18,
+          )
         if (random() < 0.58) plant(color, point(5.9 + random() * 4.1), height * 1.27)
       }
       if (random() < 0.022 && field < 0.4)
@@ -298,6 +384,8 @@ export function terrain(scene, art, time, projection) {
     shadows.filter(([p]) => p.y > 1 && p.y < 20),
     projection,
     rows,
+    occlusion.map,
+    time,
   )
   return (camera, position, right) => {
     shadow.set(position.x, position.z, right.x, right.z)

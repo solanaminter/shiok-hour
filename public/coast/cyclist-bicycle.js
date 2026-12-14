@@ -27,7 +27,7 @@ function wheel(parent, z) {
   for (let i = 0; i < 32; i++) {
     const a = TAU * i / 32, b = a + (i % 4 < 2 ? 0.83 : -0.83)
     const end = [0, 290 * sin(a), 290 * cos(a)]
-    metal.tube(alloy, [[i % 2 ? -33 : 33, 23 * sin(b), 23 * cos(b)], end], 1.2, 1, 4)
+    metal.tube(alloy, [[i % 2 ? -33 : 33, 23 * sin(b), 23 * cos(b)], end], 2.1, 1, 5)
   }
   metal.tube(brass, [[0, 290, 0], [0, 265, 0]], 3)
   tires.finish(rim, 'Touring tyres', 0.87)

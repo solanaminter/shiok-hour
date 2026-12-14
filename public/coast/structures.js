@@ -6,9 +6,10 @@ import { garden, granite, greenery, waterfalls } from './skyline-gardens.js'
 
 export { builder }
 
-function headlands(scene, mats, foliage) {
+function headlands(scene, mats, foliage, crag) {
   const random = randomSequence(538)
   const land = panels(mats.rock)
+  const shoals = builder(mats.rock, { stone: [crag, mats.rock] })
   for (let row = 0; row < 3; row++) {
     const r = 204 + 44 * row
     const tint = ['#48603d', '#6a8267', '#738d83'][row]
@@ -25,11 +26,23 @@ function headlands(scene, mats, foliage) {
         b = ((i + 1) * tau) / 288
       const tree = point(a, true)
       land.quad(point(b, false), point(a, false), tree, point(b, true), tint)
+      if (row === 0) {
+        // Low thickets leave windows onto the warm stone waterline.
+        const root = point(a, false)
+        for (let j = 0; j < 3; j++) {
+          const spot = root.clone().lerp(tree, (j + random()) * 0.31)
+          const size = 1.3 + 4.7 * random() * (0.7 + 0.3 * Math.sin(a * 32))
+          foliage.bush(spot, size * 2.55, size, 0.73 + random() * 0.4)
+        }
+        const radius = 0.85 + 2.65 * random()
+        shoals.add('stone', '#91816d', root, [radius, radius * 0.57, radius], yaw(a * 29))
+      }
       const size = 3 + random() * 6
       foliage.bush(tree, size * 2.3, size, 0.67 + random() * 0.27)
     }
   }
   land.finish(scene)
+  shoals.finish(scene)
   foliage.finish(scene)
 }
 
@@ -117,7 +130,10 @@ function promenade(scene, mats, crag) {
         }
       }
     }
-    build.finish(scene)
+    const section = new T.Group()
+    build.finish(section)
+    section.traverse((object) => object.layers.enable(3))
+    scene.add(section)
   }
 }
 
@@ -136,7 +152,7 @@ export function structures(scene) {
   garden(scene, mats, foliage, crag, vec(187, 59, 48), 22, 831, falls)
   garden(scene, mats, foliage, crag, vec(-102, 32, 71), 12, 394, falls)
   waterfalls(scene, mats, falls)
-  headlands(scene, mats, foliage)
+  headlands(scene, mats, foliage, crag)
   promenade(scene, mats, crag)
   return (t) => {
     time.value = t

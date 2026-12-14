@@ -65,6 +65,11 @@ function heading(d) {
   return Math.PI * (clamp((d - 0.76) / 0.38) - clamp((d - 1.66) / 0.38))
 }
 
+// Leave room for the next bird's crest as the path turns towards the viewer.
+function rightBend(d) {
+  return clamp(1 - Math.abs(d - 0.95) / 0.24)
+}
+
 // Spread out along the paving first. Targeting, speed and arrival times
 // still use the unmodified distance, even when a bird pauses to let one by.
 function spaceFlock(birds, dt, w, h) {
@@ -74,7 +79,8 @@ function spaceFlock(birds, dt, w, h) {
   const order = birds.map((bird) => mix(bird.d, bird.visualD, 0.18))
   for (const [i, bird] of birds.entries()) {
     const angle = heading(bird.d)
-    const spacing = (0.12 * size) / Math.hypot(w * Math.cos(angle), h * Math.sin(angle))
+    const stride = 0.12 + 0.024 * rightBend(bird.d)
+    const spacing = (stride * size) / Math.hypot(w * Math.cos(angle), h * Math.sin(angle))
     let offset = 0
     for (const [j, other] of birds.entries()) {
       if (bird === other) continue
@@ -109,10 +115,13 @@ function footfall({ w, h, tall, size }, bird) {
   const p = route(d)
   const angle = heading(d)
   const normal = Math.atan2(h * Math.sin(angle), w * Math.cos(angle))
-  const lane = size * (0.011 * bird.lane * (1 - Math.abs(bird.pass)) + 0.038 * bird.pass)
+  const bend = rightBend(d)
+  const track = (0.011 + 0.009 * bend) * bird.lane
+  const lane = size * (track * (1 - Math.abs(bird.pass)) + 0.038 * bird.pass - 0.009 * bend)
   const entry = clamp((0.95 - d) / 0.19)
   const diner = tall ? clamp(1 - Math.abs(d - 0.28) / 0.14) : 0
-  const y = p.y + entry * (tall ? -0.005 : 0.014) - diner * 0.01
+  const middle = tall ? 0 : clamp(Math.min(d - 0.95, 1.85 - d) / 0.19)
+  const y = p.y + entry * (tall ? -0.005 : 0.014) - diner * 0.01 + middle * 0.007
   return {
     x: w * p.x - lane * Math.sin(normal),
     y: h * y + lane * Math.cos(normal),
@@ -311,6 +320,13 @@ export function patrol() {
       c.drawImage(tall ? art.marketTall : art.market, 0, 0, w, h)
       supper(stage, lives, hud)
       nightMarket(stage, wave, waveStart, bossEntry)
+      // The flock scatters into the back of the market, behind both the
+      // working stalls and the birds still marching towards supper.
+      if (!reduced) {
+        for (const effect of effects) {
+          if (!effect.pad) takeoff(stage, effect, hud)
+        }
+      }
       for (const [i, pad] of pads.entries()) {
         const denied = clean || reduced ? 0 : clamp(1 - (t - (pad.denied ?? -1)) / 0.33)
         c.save()
@@ -534,7 +550,7 @@ function festivalCanopy(c, image) {
 
 // Bake the higher viewing angle once per stall level. The paintings share a
 // 640px layout: expose more striped roof and worktop, compress the wheels
-// and front panel, then hang the readable lightbox over the valance.
+// and front panel. The lightbox is fitted to the viewport at draw time.
 function cartPainting({ item, column, level }, mirrored) {
   const image = art[item.image]
   const w = image.width
@@ -554,17 +570,48 @@ function cartPainting({ item, column, level }, mirrored) {
   if (item === menu[2]) satayCook(c, image, column)
   if (level === 2) festivalCanopy(c, image)
   c.restore()
-  c.drawImage(image, 0, 0, w, 86, -w * 0.12, 101, w * 1.24, 106)
   return canvas
 }
 
-function cart(c, pad, x, y, height) {
+function cart(c, pad, x, y, width, height, tall) {
   const { painting } = pad
-  const width = (height * painting.width) / painting.height
   c.save()
   c.imageSmoothingQuality = 'medium'
   c.transform(1, (pad.x - 0.5) * 0.36, 0, 1, x, y)
   c.drawImage(painting, -width / 2, -height, width, height)
+  // Sample the original lettering directly, so even a short landscape
+  // canvas gets sharp lettering when the device rotates.
+  const image = art[pad.item.image]
+  const signW = width * (tall ? 0.67 : 0.8)
+  const signH = height * (tall ? 0.18 : 0.23)
+  const top = -height * 0.682 - signH
+  box(c, 0, top + signH * 0.54, signW, signH, '#301707', '#f6c977', 0.75, signH * 0.1)
+  c.drawImage(image, image.width * 0.25, 0, image.width * 0.5, 86, -signW / 2, top, signW, signH)
+  c.restore()
+}
+
+function reflection(stage, pad, x, y, width, height, kick) {
+  const { c, tall, reduced, t } = stage
+  const { color } = pad.item
+  c.save()
+  c.translate(x, y)
+  c.globalAlpha = 0.11
+  c.scale(1, -0.36)
+  cart(c, pad, 0, 0, width, height, tall)
+  c.restore()
+  // Break up the reflection of the sign in the rain on the floor.
+  c.save()
+  c.globalCompositeOperation = 'screen'
+  const base = y + height * 0.27
+  c.globalAlpha = 0.29 + kick * 0.3
+  glow(c, x, base, width * 0.57, height * 0.17, color)
+  for (let i = 0; i < 7; i++) {
+    const phase = pad.x * 89 + i * 7.8 + (reduced ? 0 : t * 3)
+    const ripple = 0.5 + 0.5 * Math.sin(phase)
+    c.globalAlpha = 0.18 * ripple
+    const dx = 0.21 * Math.sin(i * 2.7 + pad.x)
+    oval(c, x + dx * height, base + (i - 3) * height * 0.028, height * (0.03 + ripple * 0.09), 0.58, color)
+  }
   c.restore()
 }
 
@@ -579,13 +626,9 @@ function stall(stage, pad, money, hud) {
   const built = clamp((t - pad.built) / 0.4)
   const kick = clamp(1 - (t - (pad.fired ?? -1)) / 0.24)
   const height = Math.min(cartHeight(pad, size, tall), h * (pad.level === 2 ? 0.135 : 0.128))
+  const width = height * (tall ? 0.78 : 0.91)
   const bounce = reduced ? 0 : 0.06 * Math.sin(tau * built) * (1 - built) - kick * 0.054
-  c.save()
-  c.translate(x, y)
-  c.globalAlpha = 0.19
-  c.scale(1, -0.36)
-  cart(c, pad, 0, 0, height)
-  c.restore()
+  reflection(stage, pad, x, y, width, height, kick)
   glow(c, x, y, height * 0.64, height * 0.16, '#0d0907')
   if (built < 1) {
     oval(c, x, y, height * built, height * 0.42 * built, '#00000000')
@@ -597,24 +640,35 @@ function stall(stage, pad, money, hud) {
   c.globalAlpha = 0.35 + kick * 0.65
   glow(c, x, y - height * 0.52, height * 0.77, height * 0.78, color)
   c.restore()
-  cart(c, pad, x, y, height * (1 + bounce))
+  cart(c, pad, x, y, width, height * (1 + bounce), tall)
   if (hud) {
-    const roof = height * (pad.level === 2 ? 1 : 0.88)
-    hud.occupied.push({ x, y: y - roof / 2, w: height * 0.78, h: roof })
+    const roof = height * (pad.level === 2 ? 1 : 0.92)
+    hud.occupied.push({ x, y: y - roof / 2, w: width, h: roof })
   }
   c.save()
   c.globalCompositeOperation = 'lighter'
-  c.globalAlpha = 0.26 + 0.09 * Math.cos(6 * t + pad.x * 24) + kick * 0.36
-  glow(c, x, y - height * 0.78, height * 0.39, height * 0.13, color)
-  glow(c, x, y - height * 0.43, height * 0.39, height * 0.24, color)
+  const time = (reduced ? 0 : t) + pad.x * 53
+  c.globalAlpha = 0.23 + 0.08 * Math.cos(6 * time) + kick * 0.29
+  for (const side of [-1, 1]) {
+    glow(c, x + side * height * 0.32, y - height * 0.78, height * 0.23, height * 0.18, color)
+  }
+  glow(c, x, y - height * 0.38, height * 0.42, height * 0.24, color)
+  const counterX = x + width * (pad.item === menu[0] ? 0.22 : -0.24) * (mirrored ? -1 : 1)
+  if (pad.item === menu[2]) {
+    // A breath of sparks rises from the charcoal as the cook fans the grill.
+    const coalY = y - height * 0.36
+    c.globalAlpha = 0.52 + kick * 0.28 + 0.16 * Math.sin(time * 17)
+    glow(c, counterX, coalY, height * 0.16, height * 0.11, '#ff6b0d')
+    for (let i = 0; i < 6; i++) {
+      const u = (time * (1.2 + 0.11 * i) + i * 0.41) % 1
+      const drift = height * (0.05 + 0.07 * u) * Math.sin(i * 2.4 + u)
+      c.globalAlpha = (1 - u) * (0.64 + kick * 0.35)
+      oval(c, counterX + drift, coalY - u * height * 0.28, width * 0.009, height * 0.012, '#ffcb4f')
+    }
+  }
   c.restore()
-  steam(
-    c,
-    t + pad.x * 53,
-    x + height * (pad.item === menu[0] ? 0.17 : -0.16) * (mirrored ? -1 : 1),
-    y - height * 0.43,
-    height * 0.62,
-  )
+  const ice = pad.item === menu[1]
+  steam(c, time, counterX, y - height * 0.43, height * (ice ? 0.38 : 0.62), ice)
   if (hud && (pad.level === 2 || money >= 4)) {
     const font = clamp(size * 0.02, 10, 16)
     hud.occupied.push({ x, y: y + 2, w: font * 3.65, h: font * 1.55 })
@@ -668,9 +722,9 @@ function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
     fly(c, t, true, cx, cy, height * (1 + 0.68 * u), -1, tilt)
     return
   }
-  glow(c, x, y, height * 0.5, height * 0.12, '#1c0a02')
   if (startled < 0.94 && !reduced) {
     const jump = Math.sin((Math.PI * startled) / 0.94)
+    glow(c, x, y, height * 0.5, height * 0.12, '#1c0a02')
     const cx = x - height * 0.44 * jump
     const cy = y - height * (0.4 + 0.87 * jump)
     feast(c, 2, cx - height * 0.36, cy + height * 0.16, height * 0.52)
@@ -678,7 +732,7 @@ function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
     return
   }
   const peck = Math.max(0, Math.sin(t * 1.94)) ** 12
-  glow(c, x - height * 0.08, y, height * 0.25, height * 0.05, '#180a04')
+  contactShadow(c, x - height * 0.08, y, height, 0)
   plumage(
     c,
     peck > 0.33 ? 1 : 0,
@@ -690,6 +744,16 @@ function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
     0.036 * Math.sin(4 * t) + peck * 0.46,
     1 - 0.14 * peck,
   )
+}
+
+function contactShadow(c, x, y, height, lift) {
+  c.save()
+  c.globalAlpha = 0.86 - 0.6 * lift
+  glow(c, x, y, height * (0.4 + 0.1 * lift), height * (0.09 + 0.05 * lift), '#291009')
+  c.globalAlpha = (1 - lift) ** 2
+  glow(c, x, y, height * 0.29, height * 0.056, '#100907')
+  oval(c, x, y, height * 0.17, height * 0.021, '#0b0504d9')
+  c.restore()
 }
 
 function mynah(stage, { bird, x, y, d }, hud) {
@@ -715,8 +779,8 @@ function mynah(stage, { bird, x, y, d }, hud) {
   const tilt = 0.08 * gait + 0.13 * Math.sin(step * tau) + 0.1 * bob - 0.16 * hit
   const landing = (frame ? 1 : 0.91 - 0.08 * bob) - Math.max(0, 0.12 - step) + hit * 0.05
   c.save()
-  c.globalAlpha = 0.18
-  plumage(c, wingbeat ? wing : frame, bird.big, x, y + 0.32 * lift, height, direction, tilt, -0.25)
+  c.globalAlpha = 0.13
+  plumage(c, wingbeat ? wing : frame, bird.big, x, y + 0.32 * lift, height, direction, tilt, -0.19)
   c.restore()
   if (icy || bird.boss) {
     glow(c, x, y - height * 0.23, height * 0.7, height * 0.72, icy ? '#6befff' : '#ff471e')
@@ -724,16 +788,9 @@ function mynah(stage, { bird, x, y, d }, hud) {
 
   const feet = y - lift - hit * height * 0.085
   const entry = clamp(1 - d / 0.136)
-  const toes = x + direction * height * 0.09
-  c.save()
-  c.globalAlpha = 1 - 0.55 * Math.max(entry, hop)
-  glow(c, x, y + height * 0.02, height * 0.6, height * 0.16, '#190a05')
-  if (!entry && !wingbeat) {
-    glow(c, toes, y, height * 0.43, height * 0.088, '#0a0605')
-    c.globalAlpha = (1 - hop) * (1 - hit)
-    oval(c, toes, y, height * 0.21, height * 0.028, '#090609cc')
-  }
-  c.restore()
+  // The raised foot in the stride frame is well ahead of the planted one.
+  const toe = height * (frame ? -0.045 : 0.085)
+  contactShadow(c, x + direction * toe, y + toe * Math.sin(tilt), height, Math.max(entry, hop, hit))
   c.save()
   // Warm rim from the stall lights separates dark crests from the crowd.
   if (d < 0.9) {
@@ -765,11 +822,16 @@ function mynah(stage, { bird, x, y, d }, hud) {
   const bottom = feet - height * entry * 0.7
   hud.occupied.push({ x, y: (bottom + top) / 2, w: height * 0.92, h: bottom - top })
   if (!bird.boss && bird.hp === bird.max) return
+  const bend = rightBend(d)
+  const crestX = clamp(0.22 + reach * Math.sin(tilt), 0, 0.32)
   hud.markers.push({
-    x: x + direction * height * 0.07,
+    x: x + direction * height * mix(0.07, crestX, bend),
     y: top,
+    toeX: x + direction * toe,
     below: bottom,
-    preferBelow: Math.abs(bird.pass) > 0.3 ? bird.pass * direction > 0 : d > 0.95 || (bird.boss && !tall),
+    bend,
+    // Split bars across the turn before the crests stack vertically.
+    preferBelow: Math.abs(bird.pass) > 0.3 ? bird.pass * direction > 0 : d > 0.87 || (bird.boss && !tall),
     w: height * (bird.boss ? 0.84 : 0.58) + 3,
     h: clamp(height * 0.07, 3, 6) + 3,
     health: bird.hp / bird.max,
@@ -777,8 +839,33 @@ function mynah(stage, { bird, x, y, d }, hud) {
   })
 }
 
+function takeoff(stage, e, hud) {
+  const { c, w, h, t, size } = stage
+  const { x, y, d } = footfall(stage, e)
+  const u = clamp((t - e.t - 0.14) / 0.82)
+  const direction = e.x < 0.5 ? -1 : 1
+  const height = size * (e.big ? 0.125 : 0.102)
+  let cx = x + direction * w * u * 0.32
+  let cy = y - size * 0.07 - h * u ** 1.45
+  let side = height * (1 + u)
+  if (d >= 0.95 && d < 1.4) {
+    // Bank through the gaps on either side of the right cart before
+    // climbing. Fold the wings into perspective as the bird recedes.
+    const gap = e.x < 0.64 ? 0.605 : Math.max(0.71 + 0.12 * size / w, e.x)
+    const bank = 1 - (1 - clamp(u / 0.32)) ** 3
+    cx = mix(x, gap * w, bank) + w * 0.15 * u ** 4
+    cy = y - size * 0.047 - h * u ** 1.85
+    side = height * (0.92 - 0.28 * u)
+  }
+  c.save()
+  c.globalAlpha = 1 - u ** 2
+  fly(c, t + e.seed, e.big, cx, cy, side, direction, -0.44)
+  c.restore()
+  if (hud) hud.occupied.push({ x: cx, y: cy, w: side, h: side, departing: true })
+}
+
 function serve(stage, e, hud) {
-  const { c, w, h, t, size, tall, reduced } = stage
+  const { c, w, h, t, size, tall } = stage
   const age = t - e.t
   const { x, y: ground } = footfall(stage, e)
   const y = ground - size * 0.04
@@ -786,10 +873,14 @@ function serve(stage, e, hud) {
   if (e.pad) {
     const pad = e.pad
     const { color } = pad.item
-    const startX = pad.x * w
-    const startY = pad.y * h - cartHeight(pad, size, tall) * 0.46
+    // Serve over the end of the counter. A toss towards the foreground
+    // stays low, leaving the lettering on the canopy visible.
+    const forward = y > pad.y * h
+    const height = cartHeight(pad, size, tall)
+    const startX = pad.x * w + Math.sign(x - pad.x * w) * height * 0.36
+    const startY = pad.y * h - height * (forward ? 0.13 : 0.33)
     const u = clamp(age / 0.16)
-    const rise = size * 0.079
+    const rise = size * (forward ? 0.038 : 0.079)
     c.globalCompositeOperation = 'lighter'
     if (u < 1) {
       for (let i = 5; i >= 0; i--) {
@@ -825,16 +916,6 @@ function serve(stage, e, hud) {
     }
   } else {
     const u = clamp((age - 0.14) / 0.82)
-    if (!reduced) {
-      const direction = e.x < 0.5 ? -1 : 1
-      const height = size * (e.big ? 0.125 : 0.102)
-      const cx = x + direction * w * u * 0.32
-      const cy = y - size * 0.03 - h * u ** 1.45
-      const side = height * (1 + u)
-      c.globalAlpha = 1 - u ** 2
-      fly(c, t + e.seed, e.big, cx, cy, side, direction, -0.44)
-      if (hud) hud.occupied.push({ x: cx, y: cy, w: side, h: side, departing: true })
-    }
     if (hud) {
       const font = clamp(size * 0.032, 13, 22)
       hud.markers.push({
@@ -852,8 +933,8 @@ function serve(stage, e, hud) {
   c.restore()
 }
 
-// Cash can float around a crowd. Keep each bar on its bird's centreline
-// and switch edges before moving it a row away.
+// Cash can float around a crowd. Anchor bars to either the crest or the
+// planted foot, switching edges before moving a row away.
 function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, rows = marker.text ? 5 : 2) {
   const inset = marker.w / 2 + gap
   const offset = marker.h / 2 + gap
@@ -875,24 +956,52 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, rows = mar
       const neighbors = occupied.filter(
         (p) => (!p.departing || marker.text) && Math.abs(y - p.y) < offset + p.h / 2 - 0.01,
       )
-      const center = clamp(marker.x, left, right)
+      const anchor = !marker.text && side > 0 ? marker.toeX : marker.x
+      const center = clamp(anchor, left, right)
       const candidates = [center]
       for (const p of neighbors) {
         const reach = inset + p.w / 2
         candidates.push(p.x - reach, p.x + reach)
       }
       for (const x of candidates) {
-        if (!marker.text && Math.abs(x - center) > marker.w * 0.35) continue
+        if (!marker.text && Math.abs(x - center) > marker.w * (0.35 + marker.bend * 0.15)) continue
         const cost = Math.abs(x - center) + penalty
         if (x < left || x > right || cost >= score) continue
         if (neighbors.some((p) => Math.abs(x - p.x) < inset + p.w / 2 - 0.01)) continue
-        best = { x, y }
+        best = { x, y, side, anchor }
         score = cost
       }
     }
     if (score <= (i + 1) * step) break
   }
   return best
+}
+
+function healthBar(c, marker, { x, y, side, anchor }, gap) {
+  const track = marker.w - 3
+  const thickness = marker.h - 3
+  // One HP on the boss would otherwise be half a pixel even at desktop
+  // size. Keep the last bead of colour pinned to the left of the track.
+  const fill = Math.max(thickness + 1.5, track * marker.health)
+  const start = x - track / 2
+  const critical = marker.health <= 0.1
+  const rim = critical ? '#ffbb77' : '#fff0bf80'
+  if (marker.bend > 0 || Math.abs(x - anchor) > gap) {
+    const edge = y - side * marker.h / 2
+    const tip = clamp(anchor, x - track * 0.32, x + track * 0.32)
+    c.fillStyle = rim
+    c.beginPath()
+    c.moveTo(tip - gap, edge)
+    c.lineTo(tip + gap, edge)
+    c.lineTo(tip, edge - side * gap)
+    c.fill()
+  }
+  box(c, x, y, marker.w, marker.h, '#111318', rim, critical ? 1 : 0.65)
+  box(c, start + fill / 2, y, fill, thickness, marker.color)
+  if (critical) {
+    glow(c, start + fill / 2, y, thickness * 2, thickness * 1.4, marker.color)
+    oval(c, start + fill / 2, y, thickness * 0.31, thickness * 0.31, '#fff5cc')
+  }
 }
 
 function drawMarkers({ c, w, h, size }, { occupied, markers }, camera, cardBottom) {
@@ -916,15 +1025,11 @@ function drawMarkers({ c, w, h, size }, { occupied, markers }, camera, cardBotto
       box(c, x, y, marker.w, marker.h, marker.loss ? '#781e0f' : '#341c0ff5')
       label(c, marker.text, x, y, marker.font, marker.loss ? '#fff3ed' : '#ffe490')
       c.restore()
-    } else {
-      const bar = marker.w - 3
-      box(c, x, y, marker.w, marker.h, '#0a100f')
-      box(c, x - ((1 - marker.health) * bar) / 2, y, bar * marker.health, marker.h - 3, marker.color)
-    }
+    } else healthBar(c, marker, spot, gap)
   }
 }
 
-function steam(c, t, x, y, height) {
+function steam(c, t, x, y, height, cold = false) {
   c.save()
   c.globalCompositeOperation = 'screen'
   for (let i = 0; i < 8; i++) {
@@ -932,7 +1037,8 @@ function steam(c, t, x, y, height) {
     const drift = u * (0.06 + 0.13 * Math.sin(t * 3 - u * 5))
     const width = height * (0.043 + u * 0.27)
     c.globalAlpha = 0.22 * Math.sin(Math.PI * u)
-    glow(c, x + drift * height, y - height * u, width, height * 0.26, '#fff1db')
+    const rise = height * u * (cold ? -1 : 1)
+    glow(c, x + drift * height, y - rise, width, height * 0.26, cold ? '#8ae8ff' : '#fff1db')
   }
   c.restore()
 }

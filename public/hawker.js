@@ -175,6 +175,10 @@ function portraitSurround() {
   // Carry the star field into the upper sky and bank into moonlit cloud
   // below Batam. Feather the coast away before the edge of the negative.
   c.translate(0, 4 * 448)
+  // destination-in clears pixels outside its source, including earlier rows.
+  c.beginPath()
+  c.rect(0, 0, 1152, 1792)
+  c.clip()
   c.fillStyle = '#03070e'
   c.fillRect(0, 0, 1152, 1792)
   c.globalAlpha = 0.34

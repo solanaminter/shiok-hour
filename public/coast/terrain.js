@@ -163,6 +163,7 @@ function landscape(scene, art, shadows, projection, rows, occlusion, time) {
         float ao=texture2D(occlusion,vec2(.5+path.x/48.,path.y/${length})).r;
         col*=mix(vec3(.26,.32,.43),vec3(1.),ao);
         vec2 sunUV=(sunCamera*vec4(world,1.)).xy*.5+.5;
+        float bikeShade=0.;
         if(length(rel)<8.){
           float penumbra=(.00031+.00052*length(rel));
           vec2 offset=vec2(penumbra,0.);
@@ -172,7 +173,7 @@ function landscape(scene, art, shadows, projection, rows, occlusion, time) {
                      texture2D(silhouette,sunUV+offset.yx).r+
                      texture2D(silhouette,sunUV-offset.yx).r);
           value=mix(value,1.,smoothstep(5.5,8.,length(rel)));
-          col*=mix(vec3(.51,.57,.71),vec3(1.),value);
+          bikeShade=1.-value;
         }
         vec3 shadeUV=(canopyCamera*vec4(world,1.)).xyz*.5+.5;
         float border=max(abs(shadeUV.x-.5),abs(shadeUV.y-.5));
@@ -184,7 +185,11 @@ function landscape(scene, art, shadows, projection, rows, occlusion, time) {
           }
           shade*=(1.-smoothstep(.37,.49,border))/4.;
           col*=mix(vec3(1.),vec3(.59,.68,.8),shade);
+          // The canopy already blocks the direct sun. Only the contact
+          // shadow and a little reflected-light occlusion remain there.
+          bikeShade*=1.-.66*shade;
         }
+        col*=mix(vec3(1.),vec3(.51,.57,.71),bikeShade);
         float cloud=sin(world.x*.22+world.z*.17-time*.58)+cos(world.z*.19+time*.23);
         float dapple=smoothstep(.93,1.61,cloud+grain*.51);
         col*=mix(vec3(1.),vec3(.78,.86,.96),dapple);
@@ -241,6 +246,14 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
         float tilt=limit==74. ? .28*sin(8.3*base.x-2.9*base.z) : 0.;
         vec2 local=vec2((uv.x-anchor)*params.y,uv.y);
         local=mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*local;
+        // Broaden one side of a crown and bend its leader away from the
+        // main fork. The lower trunk stays fixed at its planting point.
+        if(limit>100.){
+          float fork=smoothstep(.24,.82,uv.y);
+          float lean=sin(base.z*1.79+base.x);
+          local.x+=fork*(lean*.13+.11*abs(local.x)*cos(base.x));
+          local.y+=fork*local.x*.15*sin(base.z);
+        }
         vec3 p=base+across*size*(local.x+gust*uv.y*uv.y*min(1.,2./params.x));
         p.y+=size*local.y;
         lum=params.z*(.39+.88*uv.y);
@@ -276,7 +289,7 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
   }
   for (const cell of cells.values()) {
     const geometry = new T.InstancedBufferGeometry()
-    geometry.copy(new T.PlaneGeometry(1, 1, 1, 2))
+    geometry.copy(limit > 100 ? new T.PlaneGeometry(1, 1, 4, 5) : new T.PlaneGeometry(1, 1, 1, 2))
     geometry.instanceCount = cell.length
     geometry.setAttribute(
       'base',
@@ -336,7 +349,14 @@ export function terrain(scene, art, time, projection, { rows, surface, occlusion
       if (density < -0.53 && kind !== 'grass') kind = density < -0.85 ? 'coral' : 'ferns'
       height *= 0.86 + 0.29 * Math.sin(pos.x * 7.1 - pos.z * 5.4) + 0.13 * density
     }
-    const scale = art[kind].width / art[kind].height
+    // Mix narrow and spreading fronds with tussocks on the same bank.
+    const frond = Math.cos(pos.x * 6.3 + pos.z * 4.4)
+    if (kind === 'ferns' && frond < -0.44) {
+      kind = 'grass'
+      height *= 0.84 + 0.25 * variation
+    }
+    const spread = kind === 'ferns' ? 0.67 + 0.81 * frond ** 2 : 1
+    const scale = (spread * art[kind].width) / art[kind].height
     const flip = random() > 0.5 ? 1 : -1
     const size = height * (0.72 + random() * 0.55)
     let sink = kind === 'grass' ? 0.39 : 0.095

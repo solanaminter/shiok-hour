@@ -70,9 +70,13 @@ export function createWorld() {
     const climb = smoothstep(road.center.y, 3, 10)
     const facing = smoothstep(-Math.cos(orbit), 0.5, 1)
     const radius = 5.75 + 1.12 * climb + 0.55 * Math.sin(t * 0.45) - 1.7 * broadside - 1.16 * facing
+    // When looking straight down the sunlight, rise a little so the rider
+    // doesn't hide the wheel shadows from the chase camera.
+    const followSun = smoothstep(-around.dot(water.sun), 0.73, 0.94)
     camera.position.copy(position).addScaledVector(around, -radius)
     camera.position.y +=
       1.82 +
+      1.23 * followSun +
       climb * 1.3 +
       0.28 * Math.sin(t * 0.67) +
       lift +

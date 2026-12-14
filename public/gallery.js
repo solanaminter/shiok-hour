@@ -21,7 +21,10 @@ export function gallery(container) {
   }
   const surface = renderer.domElement
   surface.setAttribute('aria-hidden', 'true')
-  surface.addEventListener('webglcontextlost', stop)
+  surface.addEventListener('webglcontextlost', pause)
+  surface.addEventListener('webglcontextrestored', () => {
+    if (cover) show(cover)
+  })
   container.append(surface)
   const image = new T.Texture()
   const depth = new T.Texture()
@@ -59,7 +62,8 @@ export function gallery(container) {
   const screen = new T.Mesh(new T.PlaneGeometry(2, 2), material)
   const camera = new T.Camera()
   screen.frustumCulled = false
-  let focus,
+  let cover,
+    focus,
     request,
     version = 0
   function draw(now) {
@@ -81,35 +85,40 @@ export function gallery(container) {
     } catch (error) {
       if (!gl.isContextLost()) throw error
     }
-    if (gl.isContextLost()) return stop()
+    if (gl.isContextLost()) return pause()
     surface.style.opacity = '1'
     request = requestAnimationFrame(draw)
   }
   window.addEventListener('pointermove', (event) => {
     aim.set((event.clientX / innerWidth - 0.5) * 0.021, (0.5 - event.clientY / innerHeight) * 0.018)
   })
-  function stop() {
+  function pause() {
     version++
     cancelAnimationFrame(request)
     surface.style.opacity = '0'
   }
+  async function show(scene) {
+    pause()
+    cover = scene
+    const current = version
+    const name = scene.art[0]
+    try {
+      await load([name, name + 'Depth'])
+    } catch {
+      return
+    }
+    if (current !== version || gl.isContextLost()) return
+    image.image = art[name]
+    depth.image = art[name + 'Depth']
+    image.needsUpdate = depth.needsUpdate = true
+    focus = (scene.focus || 50) / 100
+    draw(performance.now())
+  }
   return {
-    stop,
-    async show(scene) {
-      stop()
-      const current = version
-      const name = scene.art[0]
-      try {
-        await load([name, name + 'Depth'])
-      } catch {
-        return
-      }
-      if (current !== version || gl.isContextLost()) return
-      image.image = art[name]
-      depth.image = art[name + 'Depth']
-      image.needsUpdate = depth.needsUpdate = true
-      focus = (scene.focus || 50) / 100
-      draw(performance.now())
+    show,
+    stop() {
+      cover = undefined
+      pause()
     },
   }
 }

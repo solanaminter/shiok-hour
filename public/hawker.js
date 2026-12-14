@@ -755,9 +755,12 @@ const sundae = new Path2D(`
   M259 488 L265 478 280 475 285 462 295 456 298 430 302 421 314 406
   315 381 321 366 331 354 330 342 333 332 340 327 341 319
   345 311 346 301 355 280 359 273 360 261 370 257 378 249
-  383 241 401 237 407 243 419 243 424 254 432 253 436 265
-  444 271 444 280 452 300 459 322 464 328 463 335 476 361
-  482 390 491 395 496 420 505 462 511 460 526 473 536 468
+  Q378 241 386 241 Q398 233 403 244 Q420 236 422 254
+  Q436 250 434 264 L444 271 442 278 447 283 450 296 455 302 457 315 455 318
+  459 322 464 328 462 335 465 341 464 345 469 350 472 358
+  473 365 478 373 477 381 481 384 481 389 486 391 492 398
+  491 404 494 408 493 417 497 423 496 426 500 434 499 440
+  502 446 502 452 506 462 511 460 526 473 536 468
   552 486 Q545 493 529 497 Q408 522 276 499 Q260 496 259 488 Z
 `)
 
@@ -767,7 +770,7 @@ function fractureMap(c) {
     for (let col = 0; col < 16; col++) {
       const x = 268 + col * 18 + random(-7, 7)
       const y = 246 + row * 18 + random(-6, 6)
-      if (c.isPointInPath(sundae, x, y)) cells.push({ x, y, row, depth: random(27, 39) })
+      if (c.isPointInPath(sundae, x, y)) cells.push({ x, y, row, depth: random(19, 30) })
     }
   }
   for (const cell of cells) {
@@ -814,7 +817,7 @@ function scoop(cells, outline) {
     for (const cell of live) {
       // Narrow at the base of each clump so distant survivors cannot
       // suspend a strip of ice over the syrup between them.
-      const d = (x - cell.x) / 26
+      const d = (x - cell.x) / 21
       const curve = 13 * d * d + 5 * d ** 4
       lip = joinIce(lip, cell.y - 6 + curve)
       wall = joinIce(wall, cell.y - cell.depth + curve)
@@ -832,9 +835,9 @@ function scoop(cells, outline) {
     let wall = 0
     let lip = 0
     let total = 0
-    for (let j = -22; j <= 22; j++) {
+    for (let j = -15; j <= 15; j++) {
       const sample = surface[i + j] ?? point
-      const weight = (1 - (j / 23) ** 2) ** 2
+      const weight = (1 - (j / 16) ** 2) ** 2
       wall += weight * sample.wall
       lip += weight * sample.lip
       total += weight
@@ -842,7 +845,7 @@ function scoop(cells, outline) {
     const x = i + 250
     wall /= total
     lip = lip / total + 2.7 * Math.sin(x * 0.23) + 1.3 * Math.cos(x * 0.61)
-    const grain = Math.sin(0.43 * x + Math.cos(x * 0.1)) + 0.47 * Math.sin(1.69 * x)
+    const grain = 1.7 * Math.sin(0.43 * x + Math.cos(x * 0.1)) + 0.92 * Math.sin(1.69 * x)
     back.quadraticCurveTo(x, wall + grain, x + 0.5, wall + grain)
     return { x, lip, wall }
   })
@@ -927,9 +930,13 @@ function shadeScoop(c, shell, profile) {
   }
 }
 
+function syrupBand(x) {
+  return x < 376 ? 0 : x < 425 ? 1 : x < 451 ? 2 : 3
+}
+
 // Bake only after a hit. Light grazes the far rim and falls away behind
 // the nearer lip, where the untouched syrup and toppings cast a soft shadow.
-function redrawIce(c, shell, core, cells, outline, hits) {
+function redrawIce(c, shell, core, cells, outline, hits, atlas) {
   const { back, profile } = scoop(cells, outline)
   shell.save()
   shell.clearRect(0, 0, shell.canvas.width, shell.canvas.height)
@@ -956,6 +963,25 @@ function redrawIce(c, shell, core, cells, outline, hits) {
   c.shadowOffsetX = 7
   c.shadowOffsetY = -7
   c.drawImage(shell.canvas, 250, 230, 310, 286)
+  c.restore()
+
+  // Leave loose, translucent granules along the broken rim. Index them
+  // by position so untouched clusters stay put between impacts.
+  c.save()
+  c.scale(3, 3)
+  c.translate(-250, -230)
+  for (let i = 4; i < profile.length - 4; i += 3) {
+    const { x, wall } = profile[i]
+    if (wall > 461) continue
+    const sprite = syrupBand(x) + 4 * (i % flakeVariants)
+    const radius = 4.7 + 2.4 * Math.cos(i * 0.93)
+    c.save()
+    c.translate(x, wall + 1.5 + Math.sin(i * 1.31))
+    c.rotate(i)
+    c.globalAlpha = 0.66
+    c.drawImage(atlas, sprite * 96, 0, 96, 96, -radius, -radius, 2 * radius, 2 * radius)
+    c.restore()
+  }
   c.restore()
   if (hits < 4) return
 
@@ -991,8 +1017,14 @@ function settleCell(cell, { width, height, sink }) {
 function fracture(cells, x, y, hit) {
   const live = cells.filter((cell) => !cell.gone)
   const count = Math.ceil(live.length / (9 - hit))
-  // The exposed surface gives way first. Prefer the side under the finger.
-  const cost = (s) => Math.hypot(s.x - x, 0.72 * (s.y - y)) + 0.58 * (s.y - 240)
+  // Project even low swipes onto the exposed crown. A rounded spoon
+  // shears deepest under the finger, leaving shoulders on either side.
+  const reach = 31 + 5 * hit
+  const centre = clamp(x, 400 - reach, 400 + reach)
+  // As the mound loses support, widen the cut to bring down tall
+  // flanks even when the player keeps tapping the same hollow.
+  const radius = clamp(31 + (y - 240) * 0.09, 29, 55) + 9 * (hit - 1) ** 2
+  const cost = (s) => s.y + (s.x - centre) ** 2 / radius + 8 * Math.sin(s.x * 0.1)
   live.sort((a, b) => cost(a) - cost(b))
   const broken = live.slice(0, count)
   for (const cell of broken) cell.gone = true
@@ -1133,9 +1165,9 @@ function flakes() {
     c.fillStyle = '#764b608c'
     c.fill(flake)
     c.restore()
-    c.shadowColor = '#e3fcffe0'
+    c.shadowColor = '#f9eed781'
     c.shadowBlur = 3
-    c.fillStyle = '#effffd80'
+    c.fillStyle = '#effffd50'
     c.fill(flake)
     c.shadowBlur = 0
     c.clip(flake)
@@ -1152,7 +1184,7 @@ function flakes() {
     c.fillStyle = light
     c.fillRect(-48, -48, 96, 96)
     for (let j = 0; j < 23; j++) {
-      oval(c, random(-35, 35), random(-30, 20), random(1, 3), random(1, 2.5), '#ffffedbf')
+      oval(c, random(-35, 35), random(-30, 20), random(1, 3), random(1, 2.5), '#ffffed80')
     }
     c.restore()
   }
@@ -1241,18 +1273,19 @@ function chip(cell, x, y, final, small = false) {
     if (cell.y > 460 && cell.x > 420) topping = Math.floor(random(6, 9))
     else if (cell.y < 300 && Math.random() < 0.5) topping = Math.floor(random(4, 6))
     else topping = Math.floor(random(0, 4))
+    // Dense, syrup-coated toppings take less speed from the impact.
+    velocity.multiplyScalar(topping < 4 ? 0.49 : 0.64)
   }
-  const flavor = cell.x < 376 ? 0 : cell.x < 425 ? 1 : cell.x < 451 ? 2 : 3
   return {
     velocity,
     position: new T.Vector3(cell.x, cell.y, 0),
-    spin: random(5, 18),
+    spin: topping >= 0 ? random(4, 10) : random(5, 18),
     angle: random(0, tau),
     age: 0,
     bounces: 0,
     topping,
     radius: topping >= 0 ? random(6, 9) : small ? random(2.5, 5.5) : random(6, 13),
-    sprite: flavor + Math.floor(random(0, flakeVariants)) * 4,
+    sprite: syrupBand(cell.x) + Math.floor(random(0, flakeVariants)) * 4,
   }
 }
 
@@ -1267,7 +1300,7 @@ function spillBean(s, index) {
     [351, 65, 0.08],
     [486, 51, 0.59],
   ][index]
-  const flight = random(0.52, 0.68)
+  const flight = random(0.45, 0.56)
   const target = 400 + (x - 400 + random(-12, 12)) * (1 - z / focalLength)
   s.velocity.set(
     (target - s.position.x) / flight,
@@ -1356,8 +1389,13 @@ function drawChip(c, s, atlas, food) {
   c.translate(400 + (x - 400) * zoom, 400 + (y - 400) * zoom)
   c.scale(zoom, zoom)
   c.globalAlpha = s.sticky ? 1 : clamp((1.95 - s.age) * 2) * clamp((540 - z) / 145)
-  const blur = Math.max(s.topping >= 6 ? 1 : 0, Math.round(5 * T.MathUtils.smoothstep(z, 100, 480)))
+  // The focus plane crosses the bowl. Flakes soften as they scatter
+  // out of the centre of the frame, even when their forward speed is low.
+  const distance = Math.hypot(x - 400, y - 400)
+  const scatter = T.MathUtils.smoothstep(distance, 125, 295) * clamp(s.age * 6)
+  const defocus = T.MathUtils.smoothstep(z, 36, 365)
   if (s.topping >= 0) {
+    const blur = Math.max(s.topping >= 6 ? 1 : 0, Math.round(5 * defocus))
     const r = (s.radius * 56) / 24
     const settle = s.impact ? T.MathUtils.smoothstep(s.age - s.impact.time, 0, 0.14) : 0
     c.rotate(s.impact ? s.restAngle + s.impact.offset * (1 - settle) : s.angle)
@@ -1365,9 +1403,15 @@ function drawChip(c, s, atlas, food) {
     c.drawImage(food, 112 * s.topping, 112 * blur, 112, 112, -r, -r, 2 * r, 2 * r)
   } else {
     const r = s.radius * 1.08
+    const blur = Math.round(1 + 4 * Math.max(defocus, scatter * 0.82))
+    c.globalAlpha *= 0.93 - 0.26 * scatter
     c.rotate(s.angle)
     c.scale(1, 0.8 + 0.2 * Math.sin(s.angle * 1.7))
     c.drawImage(atlas, 96 * s.sprite, 96 * blur, 96, 96, -r, -r, 2 * r, 2 * r)
+    const shine = Math.sin(s.angle)
+    if (shine > 0.967 && blur <= 2 && s.age < 1.5) {
+      glint(c, 0, 0, (shine - 0.967) * 37 * s.radius / blur)
+    }
   }
   c.restore()
 }
@@ -1582,14 +1626,33 @@ function drawSpray(c, drops, dt, atlas) {
 }
 
 function backdrop(c, span, drift, plate) {
-  // Extend the out-of-focus sides on ultrawide screens without stretching
-  // the dessert or changing its hit target.
+  // Reframe the hawker centre independently of the table. Anchor the
+  // background at diner height so the lanterns stay in the wide shot.
   if (span > 800) {
     const edge = (span - 800) / 2
-    const px = plate.width * 0.14
-    c.drawImage(plate, 0, 0, px, plate.height, -edge, 0, edge + 113, 800)
-    c.drawImage(plate, plate.width - px, 0, px, plate.height, 687, 0, edge + 113, 800)
-    c.drawImage(plate, px, 0, plate.width - 2 * px, plate.height, 112, 0, 576, 800)
+    c.drawImage(art.empty, -edge, -0.6 * edge, span, span)
+    c.save()
+    const table = new Path2D()
+    table.moveTo(-edge, 497)
+    table.quadraticCurveTo(100 - edge / 2, 482, 200, 474)
+    table.quadraticCurveTo(400, 455, 600, 474)
+    table.quadraticCurveTo(700 + edge / 2, 483, 800 + edge, 498)
+    table.lineTo(800 + edge, 800)
+    table.lineTo(-edge, 800)
+    table.closePath()
+    c.clip(table)
+    // Only extend the wet laminate outside the bowl.
+    const px = plate.width / 4
+    c.drawImage(plate, 0, 0, px, plate.height, -edge, 0, edge + 201, 800)
+    c.drawImage(plate, px * 3, 0, px, plate.height, 599, 0, edge + 201, 800)
+    c.drawImage(plate, px, 0, px * 2, plate.height, 200, 0, 400, 800)
+    c.restore()
+    if (plate === art.ice) {
+      c.save()
+      c.clip(sundae)
+      c.drawImage(plate, 0, 0, 800, 800)
+      c.restore()
+    }
   } else {
     c.drawImage(plate, 0, 0, 800, 800)
   }
@@ -1679,7 +1742,7 @@ export function ice() {
         pieces.push(piece, chip(cell, px, py, hits === 8, true))
       }
       if (hits < 7) {
-        redrawIce(layer, shell, core, cells, outline, hits)
+        redrawIce(layer, shell, core, cells, outline, hits, atlas)
         splashX = clamp(px, 338, 462)
       }
       if (hits === 7) {
@@ -1703,7 +1766,7 @@ export function ice() {
     c.scale(zoom, zoom)
     c.rotate(0.006 * Math.sin(t * 0.7) + 0.009 * kick * Math.sin(elapsed * 40))
     c.translate(pan - 400, lift - 400)
-    backdrop(c, w / zoom + 38, drift * 3, hits ? art.empty : art.ice)
+    backdrop(c, w / size + 28, drift * 3, hits ? art.empty : art.ice)
     c.save()
     if (hits && hits < 7) {
       melt = mix(melt, clamp((hits - 3) / 3), 1 - Math.exp(-9 * dt))
@@ -1740,19 +1803,7 @@ export function ice() {
     for (const s of pieces) if (s.impact) syrupStain(c, s)
     for (const s of pieces) contactShadow(c, s)
     pieces.sort((a, b) => a.position.z - b.position.z)
-    for (const s of pieces) {
-      drawChip(c, s, atlas, food)
-      const shine = Math.sin(s.angle)
-      if (s.topping < 0 && shine > 0.967 && s.position.z < 235 && s.age < 1.5) {
-        const z = focalLength / (focalLength - s.position.z)
-        glint(
-          c,
-          400 + (s.position.x - 400) * z,
-          400 + (s.position.y - 400) * z,
-          (shine - 0.967) * 42 * s.radius * z,
-        )
-      }
-    }
+    for (const s of pieces) drawChip(c, s, atlas, food)
     drawSpray(c, drops, step, syrup)
     c.restore()
     if (hits === 8 && elapsed < 1.4) {

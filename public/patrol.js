@@ -171,6 +171,7 @@ export function patrol() {
     bossEntry = -Infinity,
     selected = -Infinity,
     startled = -Infinity,
+    firstPeck = Infinity,
     ended = -Infinity,
     stolen = -Infinity
   let birds = [],
@@ -191,7 +192,10 @@ export function patrol() {
     pad.painting = null
     pad.built = t
     money -= price
-    if (!running) waveStart = t
+    if (!running) {
+      waveStart = t
+      firstPeck = Math.min(firstPeck, t)
+    }
     running = true
     tone(490, 980, 0.18)
     until = 0
@@ -327,6 +331,7 @@ export function patrol() {
         })
         if (pad) place(pad, t, tone)
         else if (!running && Math.abs(px / w - 0.88) < 0.1 && Math.abs(py / h - 0.73) < 0.12) {
+          firstPeck = Math.min(firstPeck, t)
           startled = t
           message = 'Oi! That satay is mine!'
           until = t + 1.45
@@ -355,7 +360,9 @@ export function patrol() {
       if (tall) c.drawImage(art.patrolPaving, 0, 290, 740, 405, 0, 630, 740, 405)
       else c.drawImage(art.patrolPaving, 0, 0, 1290, 290, 680, 230, 1290, 290)
       c.restore()
-      supper(stage, lives, hud, running || Number.isFinite(startled))
+      const departure = running ? t - waveStart : 0
+      const theft = t - firstPeck
+      supper(stage, lives, hud, theft >= 0.12 || (reduced && theft >= 0))
       nightMarket(stage, wave, waveStart, bossEntry)
       // The flock scatters into the back of the market, behind both the
       // working stalls and the birds still marching towards supper.
@@ -378,9 +385,7 @@ export function patrol() {
       const flock = birds.map((bird) => ({ bird, ...footfall(stage, bird) }))
       for (const pose of flock.sort((a, b) => a.y - b.y)) mynah(stage, pose, hud)
       for (const effect of effects) serve(stage, effect, hud)
-      if (!running || (wave === 0 && t - waveStart < 1)) {
-        lookout(stage, running ? t - waveStart : 0, t - startled)
-      }
+      if (!running || (wave === 0 && departure < 1)) lookout(stage, departure, theft, t - startled)
       if (hud) drawMarkers(stage, hud, camera)
       c.restore()
 
@@ -570,6 +575,33 @@ function satayCook(c, image, column) {
   c.restore()
 }
 
+// Keep the folds and counter light from the original painting. Trace
+// around the pouring arm so the sleeves and torso take the dye together.
+function kopiShirt(c, column) {
+  c.save()
+  c.translate(0, 216)
+  c.scale(1, 154 / 145)
+  c.translate(160, 0)
+  c.beginPath()
+  c.moveTo(60, 53)
+  c.lineTo(77, 91)
+  c.lineTo(91, 68)
+  c.lineTo(107, 78)
+  c.lineTo(120, 120)
+  c.lineTo(99, 129)
+  c.lineTo(85, 119)
+  c.lineTo(23, 109)
+  c.lineTo(14, 111)
+  c.lineTo(27, 70)
+  c.closePath()
+  c.rect(28, 129, 40, 16)
+  c.clip()
+  c.globalCompositeOperation = 'multiply'
+  c.fillStyle = column === 1 ? '#28a9a4' : '#cf5345'
+  c.fillRect(12, 51, 110, 94)
+  c.restore()
+}
+
 // Follow the angle of the tabletops. Narrow the far edge of the canvas
 // and let the stripes fan out towards the scalloped edge of the awning.
 function awning(c, image, upgraded) {
@@ -635,6 +667,7 @@ function cartPainting({ item, column, level }, mirrored) {
   c.drawImage(image, 0, 197, w, 145, 0, 216, w, 154)
   c.drawImage(image, 0, 342, w, 88, 0, 370, w, 153)
   c.drawImage(image, 0, 430, w, 210, 0, 523, w, 117)
+  if (item === menu[0] && column) kopiShirt(c, column)
   if (item === menu[2]) satayCook(c, image, column)
   awning(c, image, level === 2)
   if (level === 2) festivalCanopy(c, image)
@@ -719,7 +752,7 @@ function stall(stage, pad, money, hud, shake) {
   cart(c, pad, x, y, width, cartH, tall)
   if (hud) {
     const roof = cartH * (pad.level === 2 ? 1.02 : 0.98)
-    hud.occupied.push({ x, y: y - roof / 2, w: width, h: roof, stall: true })
+    hud.occupied.push({ x, y: y - roof / 2, w: width, h: roof })
   }
   c.save()
   c.globalCompositeOperation = 'lighter'
@@ -750,7 +783,7 @@ function stall(stage, pad, money, hud, shake) {
     const badgeY = y - height * 0.085
     const badgeW = font * 3.65
     const badgeH = font * 1.55
-    hud.occupied.push({ x, y: badgeY, w: badgeW, h: badgeH + stage.gap * 3, stall: true })
+    hud.occupied.push({ x, y: badgeY, w: badgeW, h: badgeH + stage.gap * 3 })
     box(c, x, badgeY, badgeW, badgeH, '#111619', color)
     label(c, pad.level === 2 ? 'Lv 2' : '↑ $4', x, badgeY, font, color)
   }
@@ -784,43 +817,103 @@ function fly(c, t, big, x, y, size, direction, tilt) {
   )
 }
 
-function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
+// Trace the front skewer on the satay platter, leaving the crockery behind.
+// The pivot is on the bare bamboo, a little way in from the end.
+function skewer(c, x, y, length, swing) {
+  c.save()
+  c.translate(x, y)
+  c.rotate(-swing)
+  c.scale(length / 260, length / 208)
+  c.rotate(-0.57)
+  c.translate(-1026, -312)
+  const meat = new Path2D()
+  meat.moveTo(810, 190)
+  meat.quadraticCurveTo(829, 158, 854, 180)
+  meat.lineTo(862, 191)
+  meat.quadraticCurveTo(882, 187, 892, 199)
+  meat.lineTo(919, 215)
+  meat.lineTo(937, 237)
+  meat.quadraticCurveTo(965, 240, 962, 265)
+  meat.quadraticCurveTo(954, 286, 930, 269)
+  meat.lineTo(911, 258)
+  meat.lineTo(894, 250)
+  meat.quadraticCurveTo(863, 236, 858, 227)
+  meat.lineTo(850, 209)
+  meat.lineTo(838, 204)
+  meat.quadraticCurveTo(816, 202, 810, 190)
+  meat.closePath()
+  c.fillStyle = '#763113'
+  c.shadowColor = '#200a06'
+  c.shadowBlur = 3
+  c.shadowOffsetY = 2
+  c.fill(meat)
+  c.shadowColor = 'transparent'
+  c.beginPath()
+  c.moveTo(952, 261)
+  c.lineTo(1052, 329)
+  c.lineCap = 'round'
+  c.lineWidth = 12
+  c.strokeStyle = '#5c260e'
+  c.stroke()
+  c.lineWidth = 7
+  c.strokeStyle = '#ffe291'
+  c.stroke()
+  c.clip(meat)
+  c.drawImage(art.patrolFeast, 0, 0)
+  c.restore()
+}
+
+// Pin each tile to its beak instead of its breast. A change of wing
+// frame or foreshortening then never breaks contact with the bamboo.
+function lookout({ c, w, h, t, size, tall, reduced }, departure, theft, startled) {
+  if (reduced && departure) return
   const height = size * (tall ? 0.164 : 0.126)
   const x = w * (tall ? 0.886 : 0.877)
   const y = h * 0.77
-  if (u) {
-    if (reduced) return
-    // Bank past the last plinth, then skim the middle aisle and exit left.
-    const turn = clamp(u / 0.32)
-    const rise = Math.sin(turn * Math.PI / 2)
-    const glide = clamp((u - 0.32) / 0.68)
-    const cx = x - w * (0.21 * turn ** 2 + 0.89 * glide)
-    const cy = mix(y - height * 0.4, h * 0.53, rise) - h * 0.045 * glide ** 2
-    const tilt = -0.63 * (1 - turn) - 0.18 * glide
-    glow(c, cx, cy + height * 0.59, height * 0.74, height * 0.15, '#21130e')
-    fly(c, t, true, cx, cy, height * (1 + 0.68 * u), -1, tilt)
+  if (theft < 0) {
+    const peck = Math.max(0, Math.sin(t * 1.94)) ** 12
+    const frame = peck > 0.33 ? 1 : 0
+    const tilt = 0.036 * Math.sin(4 * t) + peck * 0.46
+    contactShadow(c, x, y, height, 0, frame, -1, tilt)
+    plumage(c, frame, true, x, y, height, -1, tilt, 1 - 0.14 * peck)
     return
   }
-  if (startled < 0.94 && !reduced) {
-    const jump = Math.sin((Math.PI * startled) / 0.94)
-    glow(c, x, y, height * 0.5, height * 0.12, '#1c0a02')
-    const cx = x - height * 0.44 * jump
-    const cy = y - height * (0.4 + 0.87 * jump)
-    // Lift the skewers from the starter, then carry them off in the beak.
-    const grab = clamp(startled / 0.13)
-    const plate = tall ? tallDishes[0] : wideDishes[0]
-    const market = tall ? art.marketTall : art.market
-    const foodX = mix((w * plate[0]) / market.width, cx - height * 0.36, grab)
-    const foodY = mix((h * plate[1]) / market.height, cy + height * 0.16, grab)
-    feast(c, 2, foodX, foodY, height * mix(0.29, 0.52, grab))
-    fly(c, t, true, cx, cy, height * (1 + jump * 0.25), -1, 0.18 * jump)
-    return
+
+  const age = reduced ? 1 : theft
+  const dip = 1 - clamp(Math.abs(age - 0.12) / 0.12)
+  const u = Math.min(departure, Math.max(0, age - 0.12))
+  const turn = clamp(u / 0.32)
+  const glide = clamp((u - 0.32) / 0.54)
+  const rise = Math.sin(turn * Math.PI / 2)
+  // Continue from the exact point in the hop where a stall was placed.
+  const hop = clamp((startled - departure - 0.12) / 0.82)
+  const jump = reduced ? 0 : Math.sin(Math.PI * hop) * (1 - turn ** 2)
+  const beat = reduced ? 0 : Math.sin(t * tau * 4)
+  const flying = jump > 0.16 || u > 0.045
+  const side = height * (1 + jump * 0.2 + u * 0.56)
+  const [px, py] = (tall ? tallDishes : wideDishes)[0]
+  const market = tall ? art.marketTall : art.market
+  const startX = x - height * (0.34 + jump * (tall ? 0.56 : 1.28))
+  const startY = y - height * (0.84 + jump * (tall ? 0.29 : 0.72))
+  const billX = mix(startX - w * (0.21 * turn ** 2 + 0.89 * glide), w * px / market.width, dip)
+  const flightY = mix(startY, h * 0.51, rise) - h * 0.045 * glide ** 2
+  const billY = mix(flightY, h * py / market.height, dip) - (flying ? beat * side * 0.038 : 0)
+  const frame = flying ? (beat > 0 ? 2 : 3) : dip > 0.1 ? 1 : 0
+  const tilt = flying ? -0.38 * (1 - turn) + 0.1 * jump - 0.13 * glide : dip * 0.84
+  const stretch = flying ? 0.72 + 0.28 * Math.abs(beat) : 1 - dip * 0.19
+  const [bx, by] = [[322, 55], [371, 158], [337, 186], [359, 153]][frame]
+  glow(c, billX + side * 0.36, mix(y, billY + side * 0.8, rise), side * 0.58, side * 0.13, '#21130e')
+  if (age >= 0.12) {
+    const swing = 0.56 + 0.22 * jump + 0.26 * rise + (reduced ? 0 : 0.14 * Math.sin(12 * age))
+    skewer(c, billX, billY, side * (0.57 - dip * 0.38), swing)
   }
-  const peck = Math.max(0, Math.sin(t * 1.94)) ** 12
-  const frame = peck > 0.33 ? 1 : 0
-  const tilt = 0.036 * Math.sin(4 * t) + peck * 0.46
-  contactShadow(c, x, y, height, 0, frame, -1, tilt)
-  plumage(c, frame, true, x, y, height, -1, tilt, 1 - 0.14 * peck)
+  c.save()
+  c.translate(billX, billY)
+  c.scale(-1, 1)
+  c.rotate(tilt)
+  c.scale(side / 384, stretch * side / 384)
+  c.drawImage(art.mynah, frame * 384, 384, 384, 384, -bx, -by, 384, 384)
+  c.restore()
 }
 
 // The wet bricks catch a broad cast shadow even mid-hop. Only the dark
@@ -920,13 +1013,18 @@ function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }
     c.restore()
   }
   if (!hud) return
-  hud.occupied.push({ x, y: (bottom + top) / 2, w: height * 0.92, h: bottom - top })
+  // Head-on tiles are much narrower than the side profile. Include the
+  // scarf and both feet, leaving the space alongside the crest for meters.
+  const span = turning ? (bird.big ? 0.76 : 0.63) : 0.92
+  if (turning) bottom += height * 0.036
+  hud.occupied.push({ x, y: (bottom + top) / 2, w: height * span, h: bottom - top })
   if (!bird.boss && bird.hp === bird.max) return
   const bend = rightBend(d)
   const crestX = frontal ? 0 : clamp(0.15 + reach * Math.sin(tilt), 0, 0.32)
   hud.markers.push({
     x: x + direction * height * mix(0.07, crestX, turn),
     y: top,
+    bottom,
     bend,
     w: height * (bird.boss ? 0.84 : 0.63) + 4,
     h: barHeight,
@@ -1029,8 +1127,8 @@ function serve(stage, e, hud) {
   c.restore()
 }
 
-// Cash can float in either direction. Health bars slide around the
-// canopies and other bars, always staying above their bird's crest.
+// Cash can float in either direction. Prefer the crest, then try the
+// shoulders before placing a meter above the preceding bird.
 function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = false) {
   const rows = marker.text ? 5 : crowded ? 6 : 2
   const inset = marker.w / 2 + gap
@@ -1040,7 +1138,7 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
   let best
   let score = Infinity
   for (let i = 0; i <= rows; i++) {
-    for (const side of marker.text && i ? [-1, 1] : [-1]) {
+    for (const side of (marker.text || crowded) && i ? [-1, 1] : [-1]) {
       const row = above + side * i * step
       const penalty = step * i
       if (penalty >= score) continue
@@ -1058,7 +1156,7 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
         candidates.push(p.x - reach, p.x + reach)
       }
       for (const x of candidates) {
-        if (!marker.text && !crowded && Math.abs(x - center) > marker.w * (0.35 + marker.bend * 0.15)) continue
+        if (!marker.text && !crowded && Math.abs(x - center) > marker.w * (0.35 + marker.bend * 0.65)) continue
         const cost = Math.abs(x - center) + penalty
         if (x < left || x > right || cost >= score) continue
         if (neighbors.some((p) => Math.abs(x - p.x) < inset + p.w / 2 - 0.01)) continue
@@ -1080,13 +1178,15 @@ function healthBar(c, marker, { x, y }, gap) {
   const start = x - track / 2
   const critical = marker.health <= 0.1
   const rim = critical ? '#ffbb77' : '#fff4ccdc'
-  const edge = y + marker.h / 2
-  const tip = clamp(marker.x, x - track * 0.32, x + track * 0.32)
+  const direction = y > marker.bottom ? -1 : 1
+  const edge = y + direction * marker.h / 2
+  const tip = clamp(marker.x, x - track * 0.39, x + track * 0.39)
+  const aim = clamp(marker.x - tip, -gap * 3, gap * 3)
   c.fillStyle = marker.color
   c.beginPath()
   c.moveTo(tip - gap, edge)
   c.lineTo(tip + gap, edge)
-  c.lineTo(tip, edge + gap)
+  c.lineTo(tip + aim, edge + direction * gap)
   c.fill()
   c.save()
   c.shadowColor = '#0a0410'
@@ -1106,15 +1206,28 @@ function drawMarkers({ c, w, h, gap, ceiling }, { occupied, markers }, camera) {
   const floor = (h - camera.y) / camera.zoom
   for (const marker of markers) {
     let spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap)
+    if (!marker.text && marker.bend && (!spot || marker.y - spot.y > marker.h * 1.8)) {
+      // At the narrowest part of the hairpin there's often only half a
+      // track between the canopy and the next bird's toes. Tuck a short
+      // meter there, or flip it beneath its owner with the pointer up.
+      const compact = { ...marker, w: Math.max(18, marker.w * 0.55) }
+      const beside = markerSpot(compact, occupied, camera, w, ceiling, floor, gap)
+      if (beside && marker.y - beside.y <= marker.h) {
+        spot = beside
+        marker.w = compact.w
+      } else {
+        const flipped = { ...marker, y: marker.bottom + marker.h + gap * 2 }
+        const below = markerSpot(flipped, occupied, camera, w, ceiling, floor, gap)
+        if (below && below.y > marker.bottom) spot = below
+      }
+    }
     if (!spot && !marker.text) {
-      // In a crowd, let a bar brush feathers before it covers another
-      // bar, a stall plaque or the dishes.
-      const fixed = occupied.filter((p) => p.bar || p.table || p.stall)
-      spot = markerSpot(marker, fixed, camera, w, ceiling, floor, gap, true)
+      // Widen the search without discarding the other birds' silhouettes.
+      spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap, true)
     }
     if (!spot) continue
     const { x, y } = spot
-    occupied.push({ x, y, w: marker.w, h: marker.h, bar: !marker.text })
+    occupied.push({ x, y, w: marker.w, h: marker.h })
     if (marker.text) {
       c.save()
       c.globalAlpha = marker.alpha
@@ -1190,7 +1303,6 @@ function supper({ c, w, h, size, tall, t, reduced }, lives, hud, starterTaken) {
       y: h * 0.785,
       w: w * (tall ? 0.164 : 0.108),
       h: h * (tall ? 0.094 : 0.144),
-      table: true,
     })
   }
   c.save()

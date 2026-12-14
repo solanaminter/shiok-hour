@@ -121,28 +121,34 @@ function footfall({ w, h, tall, size, ceiling, gap }, bird) {
   const p = route(d)
   const angle = heading(d)
   const normal = Math.atan2(h * Math.sin(angle), w * Math.cos(angle))
-  const bend = rightBend(d)
-  const track = (0.013 + 0.01 * bend) * bird.lane
-  const lane = size * (track * (1 - Math.abs(bird.pass)) + 0.047 * bird.pass - 0.009 * bend)
+  // The head-on poses are narrower. Keep both passing tracks on the
+  // brickwork, including the inside lane beside the portrait flower bed.
+  const bend = Math.sin(angle)
+  const track = mix(0.009, 0.013, bend) * bird.lane
+  const lane = size * mix(track, 0.019 * Math.sign(bird.pass), Math.abs(bird.pass))
   const entry = clamp((0.95 - d) / 0.19)
-  const diner = tall ? clamp(1 - Math.abs(d - 0.28) / 0.14) : 0
-  const middle = tall ? 0 : clamp(Math.min(d - 0.95, 1.85 - d) / 0.19)
-  const rear = tall ? 0.005 : 0.026 - 0.017 * Math.abs(bird.pass)
-  // Leave a narrow strip of brick under the boss for its longer meter.
-  const middleOffset = bird.boss ? 0.009 : 0.019
-  const y = h * (p.y + entry * rear - diner * 0.01 + middle * middleOffset) + lane * Math.cos(normal)
-  // Reserve headroom under the cards even as the camera pushes in for
-  // the boss. Use the near edge of the bricks on shallow tablet layouts.
+  const middle = clamp(Math.min(d - 0.95, 1.85 - d) / 0.19)
+  const rear = tall ? -0.008 : 0.011
+  const middleOffset = tall ? 0.006 : 0.019
+  const front = tall ? 0 : 0.008 * clamp((d - 1.85) / 0.19)
+  const ground = h * (p.y + entry * rear + middle * middleOffset + front) + lane * Math.cos(normal)
+  // Reserve a strip for the meter under the cards and below each row
+  // of stalls. Ease out of the restriction in the open bends.
   const scale = tall ? Math.min(size * 1.08, h * 0.72) : size
   const bossScale = 0.12 - middle * 0.008
   const natural = scale * (bird.boss ? bossScale : bird.big ? 0.102 : 0.086)
-  const barHeight = clamp(natural * 0.07, 3, 6) + 3
-  const headroom = ceiling + barHeight + 2 * gap
-  const farEdge = h * (0.3 - 0.06 * clamp(-bird.pass))
-  const height = clamp(Math.max(farEdge, y) - headroom, natural * 0.68, natural)
+  const barHeight = clamp(natural * 0.083, 4, 7) + 4
+  const lastRow = clamp((d - 1.85) / 0.19)
+  const counter = h * (middle * 0.4 + lastRow * 0.66) + size * 0.04
+  const headroom = Math.max(ceiling, counter) + barHeight + 2 * gap
+  const nearEdge = entry ? (tall ? 0.273 : 0.295) : lastRow ? 0.805 : 0.558
+  const y = Math.max(ground, Math.min(nearEdge * h, headroom + natural * 0.86))
+  // Keep the boss broad even where the last row leaves little vertical
+  // space. Its walking pose ducks slightly under the meter instead.
+  const height = clamp(y - headroom, natural * (bird.boss && lastRow ? 0.84 : 0.56), natural)
   return {
-    x: w * p.x - lane * Math.sin(normal),
-    y: Math.max(y, headroom + height),
+    x: w * (p.x - (tall && d > 1.66 ? 0.017 : 0) * bend) - lane * Math.sin(normal),
+    y,
     height,
     barHeight,
     headroom,
@@ -332,7 +338,7 @@ export function patrol() {
     if (running && !finished) advance(dt, t, tone, w, h)
     effects = effects.filter((e) => t - e.t < (e.pad ? 0.46 : 0.96))
 
-    const ceiling = (cardY + cardH / 2 + 5 - camera.y) / camera.zoom
+    const ceiling = (cardY + cardH / 2 + (h < 560 ? 1 : 5) - camera.y) / camera.zoom
     const gap = clamp(size * 0.004, 1.5, 4)
     const stage = { c, w, h, size, tall, t, reduced, ceiling, gap }
     function render(stage, clean) {
@@ -340,7 +346,15 @@ export function patrol() {
       const hud = clean ? null : { occupied: [], markers: [] }
       c.save()
       c.transform(camera.zoom, 0, camera.lean, camera.zoom, camera.x, camera.y)
-      c.drawImage(tall ? art.marketTall : art.market, 0, 0, w, h)
+      const market = tall ? art.marketTall : art.market
+      c.drawImage(market, 0, 0, w, h)
+      // Retouched strips in the original paintings' pixel coordinates.
+      // Move the dinner party and vendor queue back from the entrance.
+      c.save()
+      c.scale(w / market.width, h / market.height)
+      if (tall) c.drawImage(art.patrolPaving, 0, 290, 740, 405, 0, 630, 740, 405)
+      else c.drawImage(art.patrolPaving, 0, 0, 1290, 290, 680, 230, 1290, 290)
+      c.restore()
       supper(stage, lives, hud, running || Number.isFinite(startled))
       nightMarket(stage, wave, waveStart, bossEntry)
       // The flock scatters into the back of the market, behind both the
@@ -744,14 +758,14 @@ function stall(stage, pad, money, hud, shake) {
 
 // Atlas columns are perched, striding, upstroke, downstroke. Anchor walking
 // poses at the toes, but register flight frames on the breast under the wings.
-function plumage(c, frame, big, x, y, side, direction, tilt = 0, stretch = 1) {
+function plumage(c, frame, big, x, y, side, direction, tilt = 0, stretch = 1, sheet = art.mynah) {
   c.save()
   c.translate(x, y)
   c.scale(direction, 1)
   c.rotate(tilt)
   c.scale(1, stretch)
   const anchor = [0.98, 0.98, 0.64, 0.51][frame]
-  c.drawImage(art.mynah, frame * 384, big ? 384 : 0, 384, 384, -side * 0.5, -side * anchor, side, side)
+  c.drawImage(sheet, frame * 384, big ? 384 : 0, 384, 384, -side * 0.5, -side * anchor, side, side)
   c.restore()
 }
 
@@ -811,11 +825,11 @@ function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
 
 // The wet bricks catch a broad cast shadow even mid-hop. Only the dark
 // contacts at the two sets of claws disappear as the toes leave the lane.
-function contactShadow(c, x, y, height, clearance, frame, direction, tilt) {
+function contactShadow(c, x, y, height, clearance, frame, direction, tilt, turning = false) {
   const lift = clamp(clearance / (height * 0.36))
   c.save()
   c.translate(x, y)
-  c.scale(direction * height, height)
+  c.scale(direction * height * (turning ? 0.7 : 1), height)
   c.globalAlpha = 0.96 - 0.68 * lift
   glow(c, -0.03, 0.004, 0.46 + 0.18 * lift, 0.088 + 0.09 * lift, '#1b0d16')
   c.globalAlpha = 1 - lift
@@ -824,11 +838,11 @@ function contactShadow(c, x, y, height, clearance, frame, direction, tilt) {
   c.rotate(tilt)
   c.globalAlpha = clamp(1 - clearance / (height * 0.12))
   oval(c, frame ? -0.045 : 0.05, -0.006, 0.135, 0.021, '#080405df')
-  if (!frame) oval(c, 0.16, -0.016, 0.119, 0.02, '#090507cd')
+  if (!frame && !turning) oval(c, 0.16, -0.016, 0.119, 0.02, '#090507cd')
   c.restore()
 }
 
-function mynah({ c, t, h, reduced }, { bird, x, y, d, height, barHeight, headroom }, hud) {
+function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }, hud) {
   const gait = Math.sin(bird.seed * 1.7)
   // Vary the pause on planted feet and the occasional wing-assisted bound.
   // Drive both with distance so an iced bird slows its gait with its travel.
@@ -836,33 +850,46 @@ function mynah({ c, t, h, reduced }, { bird, x, y, d, height, barHeight, headroo
   const step = stride % 1
   const pause = 0.17 + 0.12 * gait
   const hop = reduced ? 0 : Math.sin(Math.PI * clamp((step - pause) / (0.93 - pause)))
-  const bound = !bird.boss && Math.floor(stride) % (gait > 0 ? 3 : 5) === 0
+  // Follow the tangent through both hairpins. Hold the head-on drawing
+  // across the change of direction so the scarf doesn't flip mid-step.
+  const angle = heading(d)
+  const turn = Math.sin(angle)
+  const turning = turn > 0.49
+  const frontal = turn > 0.95
+  const sheet = turning ? art.mynahTurn : art.mynah
+  const bound = !turning && !bird.boss && Math.floor(stride) % (gait > 0 ? 3 : 5) === 0
   const wingbeat = bound && hop > 0.48
-  const direction = d > 0.95 && d < 1.85 ? -1 : 1
+  const direction = frontal ? (d < 1.4 ? 1 : -1) : Math.sign(Math.cos(angle))
   const icy = bird.frost > t
   const hit = clamp((bird.flash - t) / 0.11)
-  const frame = step < pause || step > 0.93 ? 0 : 1
+  const frame = turning ? Number(frontal) : Number(step >= pause && step <= 0.93)
   const wing = step < (pause + 0.93) / 2 ? 2 : 3
   const bob = Math.sin(stride * Math.PI + bird.seed)
-  const tilt = 0.08 * gait + 0.13 * Math.sin(step * tau) + 0.1 * bob - 0.16 * hit
+  const tilt = turning
+    ? 0.064 * bob - 0.065 * hit
+    : 0.08 * gait + 0.13 * Math.sin(step * tau) + 0.1 * bob - 0.16 * hit
   // Walkers stretch through the stride with the rear toes planted.
   // Reserve the visible air gap for wing-assisted hops and impacts.
-  const landing = (frame ? 1 + 0.075 * hop : 0.91 - 0.08 * bob) - Math.max(0, 0.12 - step) + hit * 0.05
-  const crest = frame ? (bird.big ? 0.79 : 0.69) : 0.96
+  const stretch = turning
+    ? 0.84 + 0.08 * hop
+    : (frame ? 1 + 0.075 * hop : 0.91 - 0.08 * bob) - Math.max(0, 0.12 - step) + hit * 0.05
+  const crest = turning || !frame ? 0.96 : bird.big ? 0.79 : 0.69
+  const available = (y - headroom) / height
+  const landing = Math.min(stretch, Math.max(0.67, (available + tilt * 0.21) / (crest * Math.cos(tilt))))
   const reach = wingbeat ? (wing === 2 ? 0.84 : 0.62) : crest * landing * Math.cos(tilt) - tilt * 0.21
-  const hopHeight = bound ? hop * 0.25 : 0
+  const hopHeight = hop * (turning ? 0.09 : bound ? 0.25 : 0)
   const lift = clamp(y - headroom - height * reach, 0, height * (hopHeight + hit * 0.085))
   const feet = y - lift
   const entry = clamp(1 - d / 0.136)
   c.save()
   c.globalAlpha = 0.13
-  plumage(c, wingbeat ? wing : frame, bird.big, x, y + 0.32 * lift, height, direction, tilt, -0.19)
+  plumage(c, wingbeat ? wing : frame, bird.big, x, y + 0.32 * lift, height, direction, tilt, -0.19, sheet)
   c.restore()
   if (icy || bird.boss) {
     glow(c, x, y - height * 0.23, height * 0.7, height * 0.72, icy ? '#6befff' : '#ff471e')
   }
 
-  contactShadow(c, x, y, height, lift + height * entry * 0.7, frame, direction, tilt)
+  contactShadow(c, x, y, height, lift + height * entry * 0.7, frame, direction, tilt, turning)
   let top = feet - height * reach
   let bottom = feet
   c.save()
@@ -873,7 +900,7 @@ function mynah({ c, t, h, reduced }, { bird, x, y, d, height, barHeight, headroo
   }
   if (entry) {
     // Hold the bar just above the highest wingtip through both strokes.
-    const wingspan = Math.min(height * 1.12, (y - headroom) / 1.2)
+    const wingspan = clamp((y - headroom) / 1.2, height * 0.7, height * 1.12)
     const chest = Math.max(headroom + wingspan * 0.71, feet - height * (0.45 + entry * 0.7))
     fly(c, t, bird.big, x, chest, wingspan, 1, 0.12)
     top = chest - wingspan * 0.71
@@ -882,7 +909,7 @@ function mynah({ c, t, h, reduced }, { bird, x, y, d, height, barHeight, headroo
     const chest = feet - height * (wing === 2 ? 0.32 : 0.42)
     plumage(c, wing, bird.big, x, chest, height, direction, tilt, 0.83)
   } else {
-    plumage(c, frame, bird.big, x, feet, height, direction, tilt, landing)
+    plumage(c, frame, bird.big, x, feet, height, direction, tilt, landing, sheet)
   }
   c.restore()
   if (icy || hit) {
@@ -896,16 +923,12 @@ function mynah({ c, t, h, reduced }, { bird, x, y, d, height, barHeight, headroo
   hud.occupied.push({ x, y: (bottom + top) / 2, w: height * 0.92, h: bottom - top })
   if (!bird.boss && bird.hp === bird.max) return
   const bend = rightBend(d)
-  const crestX = clamp(0.22 + reach * Math.sin(tilt), 0, 0.32)
+  const crestX = frontal ? 0 : clamp(0.15 + reach * Math.sin(tilt), 0, 0.32)
   hud.markers.push({
-    x: x + direction * height * mix(0.07, crestX, bend),
+    x: x + direction * height * mix(0.07, crestX, turn),
     y: top,
-    bottom,
-    // Reserve a standing pose for the whole lane. A bobbing crest must
-    // not flip the bar between head and feet with each stride.
-    preferBelow: d > 1.06 && height + barHeight > h * (bird.boss ? 0.09 : 0.105),
     bend,
-    w: height * (bird.boss ? 0.84 : 0.58) + 3,
+    w: height * (bird.boss ? 0.84 : 0.63) + 4,
     h: barHeight,
     health: bird.hp / bird.max,
     color: icy ? '#91f7ff' : bird.boss ? '#ff775b' : '#dbff86',
@@ -1006,10 +1029,9 @@ function serve(stage, e, hud) {
   c.restore()
 }
 
-// Cash can float in either direction. Try the crest first, then the
-// bird's feet when a stall fills the space above its head.
+// Cash can float in either direction. Health bars slide around the
+// canopies and other bars, always staying above their bird's crest.
 function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = false) {
-  const { preferBelow = false } = marker
   const rows = marker.text ? 5 : crowded ? 6 : 2
   const inset = marker.w / 2 + gap
   const offset = marker.h / 2 + gap
@@ -1018,10 +1040,9 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
   let best
   let score = Infinity
   for (let i = 0; i <= rows; i++) {
-    for (const side of marker.text && !i ? [-1] : [-1, 1]) {
-      const below = !marker.text && side === 1
-      const row = (below ? marker.bottom + offset : above) + side * i * step
-      const penalty = step * (i + (below === preferBelow ? 0 : 1.5))
+    for (const side of marker.text && i ? [-1, 1] : [-1]) {
+      const row = above + side * i * step
+      const penalty = step * i
       if (penalty >= score) continue
       const y = clamp(row, ceiling + offset, floor - offset)
       const pan = camera.x + y * camera.lean
@@ -1041,7 +1062,7 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
         const cost = Math.abs(x - center) + penalty
         if (x < left || x > right || cost >= score) continue
         if (neighbors.some((p) => Math.abs(x - p.x) < inset + p.w / 2 - 0.01)) continue
-        best = { x, y, below }
+        best = { x, y }
         score = cost
       }
     }
@@ -1050,25 +1071,29 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
   return best
 }
 
-function healthBar(c, marker, { x, y, below }, gap) {
-  const track = marker.w - 3
-  const thickness = marker.h - 3
+function healthBar(c, marker, { x, y }, gap) {
+  const track = marker.w - 4
+  const thickness = marker.h - 4
   // One HP on the boss would otherwise be half a pixel even at desktop
   // size. Keep the last bead of colour pinned to the left of the track.
   const fill = Math.max(thickness + 1.5, track * marker.health)
   const start = x - track / 2
   const critical = marker.health <= 0.1
-  const rim = critical ? '#ffbb77' : '#fff0bf80'
-  const direction = below ? -1 : 1
-  const edge = y + direction * marker.h / 2
+  const rim = critical ? '#ffbb77' : '#fff4ccdc'
+  const edge = y + marker.h / 2
   const tip = clamp(marker.x, x - track * 0.32, x + track * 0.32)
   c.fillStyle = marker.color
   c.beginPath()
   c.moveTo(tip - gap, edge)
   c.lineTo(tip + gap, edge)
-  c.lineTo(tip, edge + direction * gap)
+  c.lineTo(tip, edge + gap)
   c.fill()
-  box(c, x, y, marker.w, marker.h, '#111318', rim, critical ? 1 : 0.65)
+  c.save()
+  c.shadowColor = '#0a0410'
+  c.shadowBlur = 3 * c.getTransform().a
+  c.shadowOffsetY = c.getTransform().a
+  box(c, x, y, marker.w, marker.h, '#08091a', rim, 1)
+  c.restore()
   box(c, start + fill / 2, y, fill, thickness, marker.color)
   box(c, start + fill / 2, y - thickness * 0.23, fill - thickness * 0.6, thickness * 0.23, '#ffffff77')
   if (critical) {
@@ -1277,6 +1302,29 @@ function nightMarket({ c, w, h, size, tall, t, reduced }, wave, waveStart, bossE
   shade.addColorStop(1, '#ffba6b00')
   c.fillStyle = shade
   c.fillRect(0, edge - h * 0.18, w, h * 0.18)
+  // Match the brass footlights already inset in the portrait painting.
+  // The raised lip separates the stalls from the wet upper lane.
+  if (!tall) {
+    const rim = h * 0.258
+    const brass = c.createLinearGradient(0, rim - size * 0.009, 0, rim + size * 0.006)
+    brass.addColorStop(0, '#26131800')
+    brass.addColorStop(0.35, '#271616bc')
+    brass.addColorStop(0.48, '#dd9e57')
+    brass.addColorStop(0.57, '#66351c')
+    brass.addColorStop(1, '#3c1c1000')
+    c.fillStyle = brass
+    c.fillRect(w * 0.123, rim - size * 0.009, w * 0.686, size * 0.015)
+    c.save()
+    c.globalCompositeOperation = 'screen'
+    for (let i = 0; i < 16; i++) {
+      const x = w * (0.135 + i * 0.044)
+      c.globalAlpha = 0.66 + 0.09 * Math.cos(time * 2 + i)
+      glow(c, x, rim, size * 0.021, size * 0.013, '#ff921d')
+      glow(c, x, rim + size * 0.01, size * 0.004, size * 0.018, '#ffaf49')
+      oval(c, x, rim, size * 0.003, size * 0.002, '#fff7be')
+    }
+    c.restore()
+  }
   c.save()
   c.globalCompositeOperation = 'screen'
   for (const [i, [x]] of (tall ? tallLights : wideLights).entries()) {

@@ -1,4 +1,4 @@
-import { art, clamp, mix, oval, sprite } from './canvas.js'
+import { art, clamp, mix, oval, sprite, tau } from './canvas.js'
 
 const menu = [
   {
@@ -7,7 +7,7 @@ const menu = [
     cost: 3,
     power: 2,
     cooldown: 0.46,
-    color: '#ffc35b',
+    color: '#ffd16a',
     detail: 'Fast',
   },
   {
@@ -25,7 +25,7 @@ const menu = [
     cost: 5,
     power: 4,
     cooldown: 1.06,
-    color: '#ff9863',
+    color: '#ff8757',
     detail: 'Splash',
   },
 ]
@@ -71,6 +71,12 @@ export function patrol() {
     choice = 0,
     message = '',
     until = 0
+  let waveStart = -Infinity,
+    bossEntry = -Infinity,
+    selected = -Infinity,
+    startled = -Infinity,
+    ended = -Infinity,
+    stolen = -Infinity
   let birds = [],
     effects = []
   const pads = Array.from({ length: 6 }, (_, i) => ({ ...plinth(i), level: 0, cooldown: 0 }))
@@ -78,6 +84,7 @@ export function patrol() {
   function place(pad, t, tone) {
     const price = pad.level ? 4 : menu[choice].cost
     if (pad.level === 2 || money < price) {
+      pad.denied = t
       message = pad.level === 2 ? 'Already upgraded' : 'Need $' + (price - money) + ' more'
       until = t + 1.1
       tone(160, 96, 0.16)
@@ -87,17 +94,24 @@ export function patrol() {
     pad.level++
     pad.built = t
     money -= price
+    if (!running) waveStart = t
     running = true
     tone(490, 980, 0.18)
     until = 0
   }
 
-  function spawn() {
+  function spawn(t, tone) {
     const spec = waves[wave]
     const boss = wave === waves.length - 1 && remaining === 1
     const big = boss || remaining % 5 === 0
     const hp = spec.health * (boss ? 6 : big ? 2 : 1)
+    if (boss) {
+      bossEntry = t
+      tone(96, 52, 0.82)
+      tone(146, 79, 0.95)
+    }
     birds.push({
+      seed: remaining * 1.37,
       ...route(0),
       d: 0,
       hp,
@@ -130,7 +144,7 @@ export function patrol() {
         effects.push({ ...bird, t, bonus: bird.big ? 2 : 1 })
       }
     }
-    effects.push({ x: target.x, y: target.y, pad, t, color: item.color })
+    effects.push({ x: target.x, y: target.y, pad, t })
     if (item === menu[1]) tone(1250, 1760, 0.085)
     else if (item === menu[2]) tone(330, 110, 0.15)
     else tone(630, 380, 0.068)
@@ -138,12 +152,14 @@ export function patrol() {
 
   function advance(dt, t, tone) {
     wait -= dt
-    if (remaining && wait <= 0) spawn()
+    if (remaining && wait <= 0) spawn(t, tone)
     for (const bird of birds) {
       bird.d += dt * bird.speed * (bird.frost > t ? 0.45 : 1)
       Object.assign(bird, route(bird.d))
       if (bird.d >= 2.66) {
         bird.hp = 0
+        stolen = t
+        effects.push({ ...bird, t, loss: Math.min(lives, bird.boss ? 5 : 1) })
         lives = Math.max(0, lives - (bird.boss ? 5 : 1))
         tone(310, 89, 0.29)
       }
@@ -156,9 +172,13 @@ export function patrol() {
     birds = birds.filter((b) => b.hp > 0)
     if (!lives || (!remaining && !birds.length && wave === waves.length - 1)) {
       finished = true
+      ended = t
       tone(lives ? 520 : 240, lives ? 1040 : 82, 0.55)
     } else if (!remaining && !birds.length) {
       wave++
+      waveStart = t
+      tone(392, 784, 0.44)
+      tone(587, 1174, 0.55)
       wait = 2.5
       remaining = waves[wave].count
       money += 2
@@ -167,189 +187,626 @@ export function patrol() {
     }
   }
 
-  return function draw({ w, h, c, t, dt, x, y, pressed, hint, tone = () => {} }) {
-    const tall = w < h
+  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  let captureFrame
+
+  function draw(view) {
+    const { w, h, c, t, dt, x, y, pressed, hint, tone = () => {} } = view
     const size = Math.min(w, h)
-    const cardW = Math.min(w * (tall ? 0.31 : 0.173), 193)
-    const cardH = Math.min(63, Math.max(37, h * 0.072))
-    const cardY = tall ? Math.max(102, h * 0.155) : h * 0.113
-    const center = (i) => w / 2 + (i - 1) * (cardW + 6)
-    const scaleX = (p) => p.x * w
-    const scaleY = (p) => (p.y + (tall ? 0.006 : 0)) * h
-    c.drawImage(tall ? art.marketTall : art.market, 0, 0, w, h)
+    const tall = w <= h
+    const cardW = Math.min(w * (tall ? 0.306 : 0.174), 196)
+    const cardH = clamp(Math.min(cardW * 0.48, h * 0.086), 36, 72)
+    const cardY = tall ? Math.max(0.045 * h + 49 + cardH / 2, h * 0.14) : h * 0.095
+    const center = (i) => w / 2 + (i - 1) * (cardW + clamp(w * 0.016, 5, 12))
 
-    function box(cx, cy, width, height, fill, border) {
-      c.beginPath()
-      c.roundRect(cx - width / 2, cy - height / 2, width, height, Math.min(16, height * 0.3))
-      c.fillStyle = fill
-      c.fill()
-      if (border) {
-        c.lineWidth = 2
-        c.strokeStyle = border
-        c.stroke()
-      }
-    }
-    function label(text, x, y, size, color = '#fff6db') {
-      c.textAlign = 'center'
-      c.textBaseline = 'middle'
-      c.font = 'bold ' + size + 'px Sans, sans-serif'
-      c.fillStyle = color
-      c.fillText(text, x, y)
-    }
-
+    // The camera moves the whole tabletop. Translate the press back onto it
+    // before testing a stall, including the roof and the upgrade plaque.
+    const camera = dolly(w, h, t, waveStart, bossEntry, reduced)
     if (pressed && !finished) {
       const item = menu.findIndex(
-        (_, i) => Math.abs(center(i) - x) < cardW / 2 && Math.abs(y - cardY) < cardH / 2,
+        (_, i) => Math.abs(center(i) - x) < cardW / 2 && Math.abs(y - cardY) < Math.max(21, cardH / 2),
       )
       if (item >= 0) {
         choice = item
+        selected = t
         message = menu[item].name + ' · ' + ['Serves fast', 'Slows mynahs', 'Feeds a group'][choice]
         until = t + 1.6
         tone(570, 760, 0.1)
       } else {
-        const pad = pads.find(
-          (p) =>
-            Math.abs(x - scaleX(p)) < Math.max(22, size * 0.084) &&
-            Math.abs(y - scaleY(p) + (p.level ? 0.032 * size : 0)) < Math.max(20, 0.072 * size),
-        )
+        const py = (y - camera.y) / camera.zoom
+        const px = (x - camera.x - py * camera.lean) / camera.zoom
+        const pad = pads.find((p) => {
+          const reach = p.level ? cartHeight(p, size, tall) : size * 0.072
+          return (
+            Math.abs(px - p.x * w) < Math.min(w * 0.101, Math.max(23, size * 0.084)) &&
+            py > p.y * h - Math.max(22, reach * 0.84) &&
+            py < p.y * h + Math.max(23, size * 0.072)
+          )
+        })
         if (pad) place(pad, t, tone)
+        else if (!running && Math.abs(px / w - 0.88) < 0.1 && Math.abs(py / h - 0.73) < 0.12) {
+          startled = t
+          message = 'Oi! That satay is mine!'
+          until = t + 1.45
+          tone(870, 1560, 0.16)
+          tone(1310, 1760, 0.085)
+        }
       }
     }
     if (running && !finished) advance(dt, t, tone)
-    for (const [i, item] of menu.entries()) {
-      const cx = center(i)
-      const active = choice === i
-      box(cx, cardY, cardW, cardH, active ? '#342315f5' : '#101f28f2', active ? item.color : '#fff2cf55')
-      const iconSize = Math.min(cardH * 0.95, cardW * 0.33)
-      sprite(c, art[item.image], cx - cardW * 0.3, cardY + iconSize * 0.46, iconSize)
-      const font = clamp(cardW * 0.105, 10, 17)
-      label(item.name + '  $' + item.cost, cx + cardW * 0.116, cardY - cardH * 0.145, font, item.color)
-      label(item.detail, cx + cardW * 0.116, cardY + cardH * 0.167, font * 0.84, '#f6e7d1')
-    }
+    effects = effects.filter((e) => t - e.t < (e.pad ? 0.46 : 0.96))
 
-    for (const pad of pads) {
-      const px = scaleX(pad),
-        py = scaleY(pad)
-      if (!pad.level) {
-        const pulse = (0.5 + 0.5 * Math.sin(t * 3)) * 0.014
-        oval(c, px, py, size * (0.057 + pulse), size * (0.039 + pulse), '#fff5a575')
-        oval(c, px, py, size * 0.039, size * 0.029, '#233332df')
-        label('+', px, py, Math.max(18, size * 0.045), '#ffeb9d')
-        continue
-      }
-      const age = clamp((t - pad.built) * 5)
-      const bounce = 1 + 0.21 * Math.sin(age * Math.PI) - 0.08 * clamp(1 - (t - (pad.fired ?? -2)) * 6)
-      oval(c, px, py, size * 0.072, size * 0.03, '#1625229c')
-      sprite(c, art[pad.item.image], px, py + size * 0.023, size * 0.154 * bounce)
-      if (pad.level === 2 || money >= 4) {
-        const text = pad.level === 2 ? 'Lv 2' : '↑ $4'
-        const font = clamp(size * 0.022, 10, 15)
-        box(px, py + size * 0.032, font * 3.4, font * 1.55, '#10252b', pad.item.color)
-        label(text, px, py + size * 0.032, font, pad.item.color)
-      }
-    }
-
-    for (const bird of birds) {
-      const px = scaleX(bird),
-        py = scaleY(bird)
-      const height = size * (bird.boss ? 0.148 : bird.big ? 0.113 : 0.088)
-      const hop = bird.d * 13
-      const lift = height * 0.14 * Math.abs(Math.sin(hop * Math.PI))
-      const frame = bird.big ? 5 + 2 * (Math.floor(hop * 2) % 2) : Math.floor(hop * 4) % 4
-      oval(c, px, py, height * 0.36, height * 0.096, '#2c19289e')
+    const stage = { c, w, h, size, tall, t, reduced }
+    function render(stage, clean) {
+      const { c } = stage
       c.save()
-      c.translate(px, py - lift)
-      if (bird.d > 0.95 && bird.d < 1.85) c.scale(-1, 1)
-      if (bird.flash > t) c.filter = 'brightness(1.8)'
-      c.drawImage(
-        art.mynah,
-        (frame % 4) * 256,
-        Math.floor(frame / 4) * 256,
-        256,
-        256,
-        -height / 2,
-        -height,
-        height,
-        height,
-      )
-      c.restore()
-      const length = height * 0.73
-      const hpY = py - height - lift
-      box(px, hpY, length, 5, '#132426')
-      const ratio = bird.hp / bird.max
-      box(
-        px - ((1 - ratio) * length) / 2,
-        hpY,
-        length * ratio,
-        4,
-        bird.frost > t ? '#74ebff' : '#dbef80',
-      )
-    }
-
-    effects = effects.filter((e) => t - e.t < (e.bonus ? 0.72 : 0.21))
-    for (const e of effects) {
-      const age = t - e.t
-      const endX = scaleX(e),
-        endY = scaleY(e) - size * 0.045
-      if (e.bonus) {
+      c.transform(camera.zoom, 0, camera.lean, camera.zoom, camera.x, camera.y)
+      c.drawImage(tall ? art.marketTall : art.market, 0, 0, w, h)
+      nightMarket(stage, wave, waveStart, bossEntry)
+      for (const [i, pad] of pads.entries()) {
+        const denied = clean || reduced ? 0 : clamp(1 - (t - (pad.denied ?? -1)) / 0.33)
         c.save()
-        c.globalAlpha = clamp((0.72 - age) * 3)
-        c.shadowBlur = 4
-        c.shadowColor = '#1e1710'
-        label('+$' + e.bonus, endX, endY - age * size * 0.14, clamp(size * 0.035, 14, 25), '#ffeb74')
-        c.restore()
-      } else {
-        const u = clamp(age / 0.17)
-        const startX = scaleX(e.pad),
-          startY = scaleY(e.pad) - size * 0.1
-        c.save()
-        c.shadowBlur = 10
-        c.shadowColor = e.color
-        for (let j = 0; j < 6; j++) {
-          const f = clamp(u - j * 0.035),
-            r = (0.013 - j * 0.0018) * size
-          oval(
-            c,
-            mix(startX, endX, f),
-            mix(startY, endY, f) - size * 0.07 * Math.sin(f * Math.PI),
-            r,
-            r,
-            j ? e.color : '#fffbdc',
-          )
-        }
+        c.translate(5 * denied * Math.sin(denied * tau * 2.5), 0)
+        if (pad.level) stall(stage, pad, money, clean)
+        else if (!clean) socket(stage, pad, i, menu[choice], money)
         c.restore()
       }
+      for (const bird of birds) mynah(stage, bird, clean)
+      for (const effect of effects) serve(stage, effect, clean)
+      if (!running || (wave === 0 && t - waveStart < 1)) {
+        lookout(stage, running ? t - waveStart : 0, t - startled)
+      }
+      c.restore()
+
+      weather(stage, wave, waveStart)
+      foreground(stage)
+      if (!clean) {
+        if (t - stolen < 0.55) {
+          const u = (t - stolen) / 0.55
+          c.save()
+          c.globalAlpha = (1 - u) * 0.7
+          glow(c, w * 0.91, h * 0.79, size * 0.48, size * 0.45, '#ff3d15')
+          c.restore()
+        }
+        for (const [i, item] of menu.entries()) {
+          card(stage, item, center(i), cardY, cardW, cardH, i === choice, selected, money)
+        }
+        if (finished) result(stage, lives, wave, t - ended)
+        else if (wave && t - waveStart < 2.25) announcement(stage, wave, t - waveStart)
+        else if (t - bossEntry < 2) announcement(stage, wave, t - bossEntry, true)
+      }
+    }
+    render(stage, false)
+    captureFrame = () => {
+      const photo = document.createElement('canvas')
+      photo.width = c.canvas.width
+      photo.height = c.canvas.height
+      const context = photo.getContext('2d')
+      context.setTransform(c.getTransform())
+      render({ ...stage, c: context }, true)
+      return photo.toDataURL()
     }
 
-    if (finished) {
-      c.fillStyle = '#081e28aa'
-      c.fillRect(0, 0, w, h)
-      box(w / 2, h / 2, Math.min(w * 0.9, 490), Math.min(h * 0.33, 160), '#10282bf5', '#ffce77')
-      label(
-        lives ? 'Supper saved!' : 'The mynahs ate it all',
-        w / 2,
-        h * 0.5 - 17,
-        clamp(size * 0.061, 19, 32),
-        '#ffdf86',
-      )
-      label(
-        lives ? lives + ' of 5 plates left' : 'Made it to wave ' + (wave + 1),
-        w / 2,
-        h * 0.5 + 21,
-        17,
-      )
-      hint('Tap restart to play again')
-    } else if (t < until) hint(message)
+    if (finished) hint('Tap restart to play again')
+    else if (t < until) hint(message)
     else if (!running) hint('$6 · Tap + to open a stall')
     else
-      hint(
-        '$' +
-          money +
-          '  ·  Wave ' +
-          (wave + 1) +
-          '/3  ·  ' +
-          lives +
-          (lives === 1 ? ' plate' : ' plates'),
-      )
+      hint('$' + money + '  ·  Wave ' + (wave + 1) + '/3  ·  ' + lives + (lives === 1 ? ' plate' : ' plates'))
   }
+  draw.capture = () => captureFrame?.()
+  return draw
+}
+
+function dolly(w, h, t, waveStart, bossEntry, reduced) {
+  if (reduced) return { x: 0, y: 0, lean: 0, zoom: 1 }
+  const arrival = Math.sin(Math.PI * clamp((t - waveStart) / 2.45))
+  const focus = Math.sin(Math.PI * clamp((t - bossEntry) / 3.5))
+  const intro = 0.075 * clamp(1 - t / 2.4) ** 2
+  const zoom = 1.036 + intro + 0.042 * arrival + 0.07 * focus + 0.006 * Math.sin(0.72 * t)
+  const lean = (w / h) * (0.008 * Math.sin(t * 0.44) + 0.018 * arrival - 0.016 * focus)
+  return {
+    zoom,
+    lean,
+    x: (w * (1 - zoom) - h * lean) / 2 + w * (0.006 * Math.sin(0.29 * t) + focus * 0.032),
+    y: h * ((1 - zoom) / 2 + 0.005 * Math.cos(t * 0.6) + 0.014 * focus),
+  }
+}
+
+function box(c, x, y, w, h, fill, stroke, line = 1, radius = h / 2) {
+  c.beginPath()
+  c.roundRect(x - w / 2, y - h / 2, w, h, radius)
+  c.fillStyle = fill
+  c.fill()
+  if (stroke) {
+    c.strokeStyle = stroke
+    c.lineWidth = line
+    c.stroke()
+  }
+}
+
+function label(c, text, x, y, size, color, display = false) {
+  c.font = (display ? 'normal ' : 'bold ') + size + (display ? 'px Display, serif' : 'px Sans, sans-serif')
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  c.fillStyle = color
+  c.fillText(text, x, y)
+}
+
+function glow(c, x, y, width, height, color) {
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+  g.addColorStop(0, color)
+  g.addColorStop(0.32, color + '8a')
+  g.addColorStop(1, color + '00')
+  c.save()
+  c.translate(x, y)
+  c.scale(width, height)
+  c.fillStyle = g
+  c.fillRect(-1, -1, 2, 2)
+  c.restore()
+}
+
+function feast(c, frame, x, y, size) {
+  c.drawImage(art.patrolFeast, frame * 384, 0, 384, 384, x - size / 2, y - size / 2, size, size)
+}
+
+function card({ c, t, reduced }, item, x, y, w, h, active, selected, money) {
+  const press = reduced || !active ? 0 : Math.sin(Math.PI * clamp((t - selected) / 0.24))
+  const accent = item.color
+  c.save()
+  c.translate(x, y + press * 3)
+  const enamel = c.createLinearGradient(0, -h / 2, 0, h / 2)
+  enamel.addColorStop(0, active ? '#55341e' : '#283435')
+  enamel.addColorStop(0.6, active ? '#321c10' : '#101b20')
+  enamel.addColorStop(1, '#100f12')
+  const radius = h * 0.24
+  box(c, 0, 3, w, h, '#09090bcd', '#140e07', 1, radius)
+  box(c, 0, 0, w, h, enamel, active ? accent : '#ccae8499', active ? 2 : 1, radius)
+  box(c, 0, 0, w - 6, h - 6, '#00000000', active ? accent + '61' : '#fff6cf19', 1, radius - 2)
+  if (active) {
+    box(c, 0, h / 2, w * 0.33, 3, '#fff8d5')
+    glow(c, 0, h / 2, w * 0.28, 6, accent)
+  }
+  const icon = Math.min(w * 0.37, h * 0.87)
+  c.globalAlpha = 0.45
+  glow(c, -w * 0.293, 0, icon * 0.74, icon * 0.64, accent)
+  c.globalAlpha = money < item.cost ? 0.63 : 1
+  feast(c, menu.indexOf(item), -w * 0.293, -press * 6, icon * (1 + 0.09 * press))
+  const font = clamp(Math.min(w * 0.12, h * 0.32), 10.5, 21)
+  label(c, item.name + '  $' + item.cost, w * 0.16, -h * 0.135, font, accent)
+  label(c, item.detail, w * 0.16, h * 0.177, Math.max(9.5, font * 0.76), '#fff5dd')
+  c.restore()
+}
+
+function socket({ c, w, h, size, tall, t, reduced }, p, index, item, money) {
+  const x = p.x * w
+  const y = p.y * h
+  const rx = tall ? w * 0.063 : w * 0.036
+  const ry = tall ? h * 0.023 : h * 0.042
+  const pulse = reduced ? 0 : 0.5 + 0.5 * Math.sin(t * 3 - index * 0.58)
+  const lit = money >= item.cost
+  const color = lit ? item.color : '#e9c899'
+  c.save()
+  c.globalAlpha = lit ? 0.5 + pulse * 0.32 : 0.27
+  glow(c, x, y, rx * 1.52, ry * 1.65, color)
+  c.globalAlpha = lit ? 1 : 0.68
+  oval(c, x, y, rx, ry, '#110e0bce')
+  c.lineWidth = clamp(size * 0.003, 1.25, 3)
+  c.strokeStyle = color
+  c.stroke()
+  const r = Math.max(6, Math.min(rx, ry) * 0.45)
+  c.translate(x, y - pulse * 1.3)
+  box(c, 0, 0, r * 2, r * 0.36, color)
+  box(c, 0, 0, r * 0.36, r * 2, color)
+  c.restore()
+}
+
+function cartHeight(pad, size, tall) {
+  const depth = 1 + 0.08 * (pad.y - 0.4)
+  return size * (tall ? 0.19 : 0.158) * depth * (pad.level === 2 ? 1.07 : 1)
+}
+
+function stall(stage, pad, money, clean) {
+  const { c, w, h, size, tall, t, reduced } = stage
+  const x = pad.x * w
+  const y = pad.y * h + size * (tall ? 0.039 : 0.031)
+  const { color, image } = pad.item
+  const built = clamp((t - pad.built) / 0.4)
+  const kick = clamp(1 - (t - (pad.fired ?? -1)) / 0.24)
+  const height = cartHeight(pad, size, tall)
+  const bounce = reduced ? 0 : 0.18 * Math.sin(tau * built) * (1 - built) - kick * 0.054
+  c.save()
+  c.translate(x, y)
+  c.globalAlpha = 0.19
+  c.scale(1, -0.36)
+  sprite(c, art[image], 0, 0, height)
+  c.restore()
+  glow(c, x, y, height * 0.64, height * 0.16, '#0d0907')
+  if (built < 1) {
+    oval(c, x, y, height * built, height * 0.42 * built, '#00000000')
+    c.lineWidth = 3 * (1 - built)
+    c.strokeStyle = color
+    c.stroke()
+  }
+  c.save()
+  c.globalAlpha = 0.35 + kick * 0.65
+  glow(c, x, y - height * 0.52, height * 0.77, height * 0.78, color)
+  c.restore()
+  sprite(c, art[image], x, y, height * (1 + bounce))
+  c.save()
+  c.globalCompositeOperation = 'lighter'
+  c.globalAlpha = 0.26 + 0.09 * Math.cos(6 * t + pad.x * 24) + kick * 0.36
+  glow(c, x, y - height * 0.92, height * 0.39, height * 0.13, color)
+  glow(c, x, y - height * 0.43, height * 0.39, height * 0.24, color)
+  c.restore()
+  steam(
+    c,
+    t + pad.x * 53,
+    x + height * (pad.item === menu[0] ? 0.17 : -0.16),
+    y - height * 0.43,
+    height * 0.62,
+  )
+  if (!clean && (pad.level === 2 || money >= 4)) {
+    const font = clamp(size * 0.02, 10, 16)
+    box(c, x, y + 2, font * 3.65, font * 1.55, '#111619', color)
+    label(c, pad.level === 2 ? 'Lv 2' : '↑ $4', x, y + 2, font, color)
+  }
+}
+
+// Atlas columns are perched, striding, upstroke, downstroke. Anchor walking
+// poses at the toes, but register flight frames on the breast under the wings.
+function plumage(c, frame, big, x, y, side, direction, tilt = 0, stretch = 1) {
+  c.save()
+  c.translate(x, y)
+  c.scale(direction, 1)
+  c.rotate(tilt)
+  c.scale(1, stretch)
+  const anchor = [0.98, 0.98, 0.64, 0.51][frame]
+  c.drawImage(art.mynah, frame * 384, big ? 384 : 0, 384, 384, -side * 0.5, -side * anchor, side, side)
+  c.restore()
+}
+
+function fly(c, t, big, x, y, size, direction, tilt) {
+  const beat = Math.sin(t * tau * (big ? 4 : 5.5))
+  plumage(
+    c,
+    beat > 0 ? 2 : 3,
+    big,
+    x,
+    y - beat * size * 0.05,
+    size,
+    direction,
+    tilt,
+    0.64 + 0.36 * Math.abs(beat),
+  )
+}
+
+function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
+  const height = size * (tall ? 0.164 : 0.126)
+  const x = w * (tall ? 0.866 : 0.87)
+  const y = h * 0.77
+  if (u) {
+    if (!reduced) fly(c, t, true, x - u * w, y - Math.sqrt(u) * h * 0.98, height * (1 + u), -1, -0.28)
+    return
+  }
+  glow(c, x, y, height * 0.5, height * 0.12, '#1c0a02')
+  if (startled < 0.94 && !reduced) {
+    const jump = Math.sin((Math.PI * startled) / 0.94)
+    const cx = x - height * 0.44 * jump
+    const cy = y - height * (0.4 + 0.87 * jump)
+    feast(c, 2, cx - height * 0.36, cy + height * 0.16, height * 0.52)
+    fly(c, t, true, cx, cy, height * (1 + jump * 0.25), -1, 0.18 * jump)
+    return
+  }
+  const peck = Math.max(0, Math.sin(t * 1.94)) ** 12
+  plumage(
+    c,
+    peck > 0.33 ? 1 : 0,
+    true,
+    x,
+    y,
+    height,
+    -1,
+    0.036 * Math.sin(4 * t) + peck * 0.46,
+    1 - 0.14 * peck,
+  )
+}
+
+function mynah(stage, bird, clean) {
+  const { c, w, h, size, tall, t } = stage
+  const height = Math.min(size * (tall ? 1.2 : 1), h) * (bird.boss ? 0.132 : bird.big ? 0.108 : 0.091)
+  const x = w * bird.x
+  const y = h * (bird.y + 0.017 + 0.016 * clamp(1 - (bird.d - 0.76) / 0.15))
+  const step = (bird.d * 17 + bird.seed) % 1
+  const hop = Math.sin(Math.PI * step)
+  const lift = height * 0.125 * hop
+  const direction = bird.d > 0.95 && bird.d < 1.85 ? -1 : 1
+  const icy = bird.frost > t
+  const hit = clamp((bird.flash - t) / 0.11)
+  const frame = step < 0.18 || step > 0.93 ? 0 : 1
+  const tilt = 0.08 * Math.sin(step * tau) - 0.16 * hit
+  const landing = (frame ? 1 : 0.87) - Math.max(0, 0.12 - step) + hit * 0.05
+  c.save()
+  c.globalAlpha = 0.24
+  plumage(c, frame, bird.big, x, y + 0.32 * lift, height, direction, tilt, -0.36)
+  c.restore()
+  glow(c, x, y, height * (0.58 - 0.12 * hop), height * 0.14, '#0c0b09')
+  if (icy || bird.boss) {
+    glow(c, x, y - height * 0.23, height * 0.7, height * 0.72, icy ? '#6befff' : '#ff471e')
+  }
+
+  const feet = y - lift - hit * height * 0.085
+  if (bird.d < 0.136) {
+    const u = clamp(1 - bird.d / 0.136)
+    fly(c, t, bird.big, x, feet - height * (0.45 + u * 0.7), height * 1.12, 1, 0.12)
+  } else {
+    plumage(c, frame, bird.big, x, feet, height, direction, tilt, landing)
+  }
+  if (icy || hit) {
+    c.save()
+    c.globalCompositeOperation = 'lighter'
+    c.globalAlpha = 0.38 + 0.36 * hit
+    glow(c, x, feet - height * 0.38, height * 0.46, height * 0.56, icy ? '#45bcef' : '#ffd37b')
+    c.restore()
+  }
+  if (clean || (!bird.boss && bird.hp === bird.max)) return
+  const bar = height * (bird.boss ? 1.06 : 0.71)
+  const top = bird.d < 0.82 && bird.big ? y + height * 0.055 : y - height * 1.05
+  const thickness = clamp(height * 0.07, 3, 6)
+  const health = bird.hp / bird.max
+  const color = icy ? '#91f7ff' : bird.boss ? '#ff775b' : '#dbff86'
+  box(c, x, top, bar + 3, thickness + 3, '#0a100f')
+  box(c, x - ((1 - health) * bar) / 2, top, bar * health, thickness, color)
+}
+
+function serve(stage, e, clean) {
+  const { c, w, h, t, size, tall, reduced } = stage
+  const age = t - e.t
+  const x = e.x * w
+  const y = e.y * h - size * 0.031
+  c.save()
+  if (e.pad) {
+    const pad = e.pad
+    const { color } = pad.item
+    const startX = pad.x * w
+    const startY = pad.y * h - cartHeight(pad, size, tall) * 0.46
+    const u = clamp(age / 0.16)
+    const rise = size * 0.079
+    c.globalCompositeOperation = 'lighter'
+    if (u < 1) {
+      for (let i = 5; i >= 0; i--) {
+        const f = clamp(u - i * 0.048)
+        const r = size * (0.019 - i * 0.003)
+        glow(c, mix(startX, x, f), mix(startY, y, f) - rise * Math.sin(f * Math.PI), r, r, color)
+      }
+      c.globalCompositeOperation = 'source-over'
+      feast(
+        c,
+        menu.indexOf(pad.item),
+        mix(startX, x, u),
+        mix(startY, y, u) - rise * Math.sin(u * Math.PI),
+        size * 0.041,
+      )
+    } else {
+      const burst = (age - 0.16) / 0.3
+      c.globalAlpha = clamp(1 - burst)
+      glow(c, x, y, size * 0.068, size * 0.068, color)
+      for (let i = 0; i < 12; i++) {
+        const angle = i * 2.4
+        const distance = size * (0.035 + 0.023 * (i % 3)) * Math.sqrt(burst)
+        oval(
+          c,
+          x + distance * Math.cos(angle),
+          y + distance * Math.sin(angle) + burst * burst * size * 0.034,
+          size * 0.005,
+          size * 0.002,
+          color,
+          angle,
+        )
+      }
+    }
+  } else {
+    const u = clamp((age - 0.14) / 0.82)
+    if (!reduced) {
+      const direction = e.x < 0.5 ? -1 : 1
+      const height = size * (e.big ? 0.125 : 0.102)
+      c.globalAlpha = 1 - u ** 2
+      fly(
+        c,
+        t + e.seed,
+        e.big,
+        x + direction * w * u * 0.32,
+        y - size * 0.03 - h * u ** 1.45,
+        height * (1 + u),
+        direction,
+        -0.44,
+      )
+    }
+    if (!clean) {
+      c.globalAlpha = clamp((1 - u) * 2)
+      c.shadowBlur = 4
+      c.shadowColor = '#160f0a'
+      const font = clamp(size * 0.032, 13, 22)
+      const rewardY = y - size * (0.06 + 0.115 * u)
+      const text = e.loss ? '−' + e.loss : '+$' + e.bonus
+      box(c, x, rewardY, font * 2.6, font * 1.38, e.loss ? '#781e0f' : '#341c0fee')
+      label(c, text, x, rewardY, font, e.loss ? '#fff3ed' : '#ffe490')
+    }
+  }
+  c.restore()
+}
+
+function steam(c, t, x, y, height) {
+  c.save()
+  c.globalCompositeOperation = 'screen'
+  for (let i = 0; i < 8; i++) {
+    const u = (t * 0.55 + i * 0.125) % 1
+    const drift = u * (0.06 + 0.13 * Math.sin(t * 3 - u * 5))
+    const width = height * (0.043 + u * 0.27)
+    c.globalAlpha = 0.22 * Math.sin(Math.PI * u)
+    glow(c, x + drift * height, y - height * u, width, height * 0.26, '#fff1db')
+  }
+  c.restore()
+}
+
+const tallLights = [
+  [0.09, 0.12],
+  [0.193, 0.12],
+  [0.36, 0.08],
+  [0.5, 0.09],
+  [0.645, 0.084],
+  [0.81, 0.12],
+  [0.92, 0.12],
+]
+const wideLights = [
+  [0.122, 0.265],
+  [0.182, 0.194],
+  [0.248, 0.097],
+  [0.352, 0.097],
+  [0.653, 0.094],
+  [0.75, 0.098],
+  [0.805, 0.16],
+  [0.853, 0.199],
+  [0.875, 0.22],
+]
+
+// Screen light from the hanging bulbs, grill smoke and sparks stay registered
+// to the photographed market as the lens pushes in for a new wave.
+function nightMarket({ c, w, h, size, tall, t, reduced }, wave, waveStart, bossEntry) {
+  const grillX = w * (tall ? 0.5 : 0.365)
+  const grillY = h * (tall ? 0.195 : 0.207)
+  const time = reduced ? 0 : t
+  const light = size * 0.09
+  c.save()
+  c.globalCompositeOperation = 'screen'
+  const storm = wave === 2 && !reduced
+  if (storm) {
+    const flash = Math.min((t - waveStart) % 7, t - bossEntry)
+    c.globalAlpha = 0.28 * (clamp(1 - flash * 4) + clamp(1 - Math.abs(flash - 0.31) * 12))
+    c.fillStyle = '#cadeff'
+    c.fillRect(0, 0, w, h)
+  }
+  for (const [i, [x, y]] of (tall ? tallLights : wideLights).entries()) {
+    c.globalAlpha = 0.26 + 0.16 * Math.sin(time * 2.5 + i * 1.78)
+    glow(c, x * w, y * h, light, light, '#ff690e')
+  }
+  c.globalAlpha = 0.19 + 0.07 * Math.cos(time * 13.7) + 0.06 * Math.sin(time * 8.1)
+  glow(c, grillX, grillY, size * 0.29, size * 0.08, '#ff8a22')
+  c.restore()
+  for (let i = -1; i <= 1; i++) {
+    steam(c, time + i * 1.8 + 2, grillX + i * size * 0.08, grillY, size * 0.23)
+  }
+  steam(c, time, w * 0.88, h * 0.775, size * 0.136)
+  for (let i = 1; i <= 26; i++) {
+    const u = (time * (0.28 + 0.052 * (i % 8)) + i * 0.193) % 1
+    const x = grillX + size * (0.149 * Math.sin(58.4 * i) + 0.053 * u * Math.sin(i * 54 + 3 * u))
+    const r = size * 0.002 * (1 - u)
+    oval(c, x, grillY - size * 0.165 * u, r, r * 1.5, '#ffda70')
+  }
+}
+
+function weather({ c, w, h, t, size, reduced }, wave, waveStart) {
+  if (reduced) return
+  const storm = wave === 2
+  const count = storm ? 185 : 49
+  c.save()
+  c.lineWidth = Math.max(0.75, size * 0.0012)
+  c.strokeStyle = storm ? '#c5ecff5e' : '#ffe7ba43'
+  c.beginPath()
+  for (let i = 0; i < count; i++) {
+    const speed = 0.8 + (i % 9) * 0.17
+    const v = (i * 0.2673 + t * speed) % 1
+    const x = w * ((1 + i * 0.3829 - v * 0.083) % 1)
+    const y = h * v
+    const length = size * 0.009 * speed
+    c.moveTo(x, y)
+    c.lineTo(x + length * 0.146, y - length)
+  }
+  c.stroke()
+  for (let i = 0; i < (storm ? 26 : 10); i++) {
+    const p = route((i * 0.719) % 2.62)
+    const u = (i * 0.2583 + t * 1.44) % 1
+    c.globalAlpha = 0.37 * (1 - u)
+    c.strokeStyle = '#ffefcf'
+    c.beginPath()
+    c.ellipse(p.x * w, h * (p.y + 0.02 * Math.cos(i * 8)), size * 0.021 * u, size * 0.007 * u, 0, 0, tau)
+    c.stroke()
+  }
+  c.restore()
+
+  const elapsed = t - waveStart
+  if (wave > 0 && elapsed < 2.2) {
+    for (let i = 0; i < 5; i++) {
+      const u = (elapsed - 0.11 * i) / 1.48
+      if (u < 0 || u > 1) continue
+      const x = w * (1.25 - u * 1.6)
+      const y = h * (0.14 + 0.155 * i + 0.075 * Math.sin(u * tau))
+      const height = size * (0.155 + 0.036 * i)
+      glow(c, x + height * 0.55, y + height, height * 0.72, height * 0.24, '#130f0a')
+      fly(c, t + i * 1.04, i === 4, x, y, height, -1, 0.22 * Math.cos(u * tau))
+    }
+  }
+}
+
+function foreground({ c, w, h, t, size, tall, reduced }) {
+  const time = reduced ? 0 : t
+  c.save()
+  for (const side of [-1, 1]) {
+    const length = size * (tall ? 0.26 : 0.239)
+    c.save()
+    c.translate(w * (side < 0 ? 0.013 : 0.99), -length * (side < 0 ? 0.23 : 0.07))
+    c.rotate(0.06 * Math.sin(1.64 * time + side * 2) + side * 0.03)
+    feast(c, 3, 0, length * 0.5, length)
+    c.globalCompositeOperation = 'screen'
+    c.globalAlpha = 0.38 + 0.16 * Math.sin(time * 3.02 + side)
+    glow(c, 0, length * 0.4, length * 0.87, length * 0.69, '#ff5a0d')
+    c.restore()
+  }
+  c.globalCompositeOperation = 'screen'
+  for (let i = 1; i <= 17; i++) {
+    const x = w * (0.5 + 0.504 * Math.cos(i * 4.61 + time * 0.016))
+    const y = h * (0.99 + Math.cos(6.73 * i + time * 0.55) * 0.043)
+    const radius = size * (0.007 + (i % 4) * 0.009)
+    c.globalAlpha = 0.19 + 0.135 * Math.cos(i * 7.2 + time * 1.17)
+    oval(c, x, y, radius, radius, '#ffc676')
+    glow(c, x, y, radius * 2.5, radius * 2.5, '#ffa134')
+  }
+  c.restore()
+}
+
+function announcement({ c, w, h, size, reduced }, wave, elapsed, boss = false) {
+  const u = clamp(elapsed * 4) * clamp((2 - elapsed) * 3)
+  const title = boss ? 'Boss mynah' : wave === 1 ? 'Wave two' : 'Final wave'
+  const subtitle = boss ? 'One bite takes it all' : '$2 bonus  ·  ' + waves[wave].count + ' mynahs'
+  const font = clamp(size * 0.106, 35, 86)
+  c.save()
+  c.globalAlpha = u
+  c.translate(w / 2, h * 0.51 + (reduced ? 0 : (1 - u) * size * 0.067))
+  glow(c, 0, 0, font * 4.45, font * 1.68, '#160e09')
+  glow(c, 0, 0, font * 3.83, font * 1.32, '#11151a')
+  c.shadowBlur = 9
+  c.shadowColor = '#120906'
+  label(c, title, 0, -font * 0.22, font, '#fff0c9', true)
+  label(c, subtitle, 0, font * 0.59, Math.max(14, font * 0.32), '#ffd076')
+  c.restore()
+}
+
+function result({ c, w, h, size, reduced }, lives, wave, elapsed) {
+  const u = reduced ? 1 : clamp(elapsed * 2.8)
+  const width = Math.min(w * 0.9, size * 1.13, 575)
+  const font = width * 0.093
+  const title = lives ? 'Supper saved!' : 'The mynahs ate it all'
+  const subtitle = lives ? lives + ' of 5 plates left' : 'Made it to wave ' + (wave + 1)
+  c.save()
+  c.globalAlpha = u
+  c.fillStyle = '#080f18a6'
+  c.fillRect(0, 0, w, h)
+  c.translate(w / 2, h * 0.54 + (1 - u) * font)
+  box(c, 0, 0, width, font * 3.6, '#11191dfc', '#d6ab68', 1, 24)
+  box(c, 0, 0, width - 10, font * 3.6 - 10, '#00000000', '#d6ab6855', 1, 20)
+  glow(c, 0, -font * 1.48, font * 2.35, font * 1.49, '#d17f22')
+  if (lives) feast(c, 2, 0, -font * 1.54, font * 2.74)
+  else plumage(c, 0, true, 0, -font * 0.81, font * 2.31, -1)
+  label(c, title, 0, font * 0.04, font, '#ffebbc', true)
+  label(c, subtitle, 0, font * 0.91, Math.max(14, font * 0.41), '#ffda8f')
+  c.restore()
 }

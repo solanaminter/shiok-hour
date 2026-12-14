@@ -113,7 +113,7 @@ export const scenes = [
     tag: 'Three waves of mynahs. Five plates of supper.',
     verb: 'Guard the table',
     create: patrol,
-    art: ['chope', 'market', 'marketTall', 'coffeeCart', 'snowCart', 'sateCart', 'mynah'],
+    art: ['chope', 'market', 'marketTall', 'coffeeCart', 'snowCart', 'sateCart', 'mynah', 'patrolFeast'],
     focus: 76,
     music: 'dusk',
   },

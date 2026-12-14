@@ -22,6 +22,90 @@ function printPlate(photo) {
   return c
 }
 
+// Restore the sunlit aisle from the adjacent foliage and floor. The last
+// diner's knee faces the table, hidden by the row of stools in front.
+function seatedDiner(c) {
+  c.save()
+  c.clip(new Path2D('M1110 765 Q1110 782 1103 784 L1103 824 Q1122 838 1134 826 L1122 767 Z'))
+  c.drawImage(art.hawker, 1123, 765, 24, 37, 1103, 765, 25, 37)
+  c.drawImage(art.hawker, 1134, 802, 31, 30, 1103, 802, 31, 30)
+  c.restore()
+
+  c.save()
+  c.filter = 'blur(0.85px)'
+  oval(c, 1099, 827, 17, 3, '#783e1d42')
+  oval(c, 1101, 825, 14, 1.8, '#783e1d6b')
+  c.fillStyle = '#50301e'
+  c.fillRect(1103, 786, 4, 37)
+  oval(c, 1105, 822, 4, 2, '#553224')
+  oval(c, 1102, 785, 10, 3, '#773a21')
+  oval(c, 1105, 783, 7, 1, '#ffc47d')
+  c.restore()
+
+  // Turn the calf and foot in under the seat, behind the nearer stool.
+  c.save()
+  c.clip(new Path2D('M1094 788 H1104 V826 H1096 L1094 820 Z'))
+  c.translate(1104, 788)
+  c.scale(-0.7, 1)
+  c.drawImage(art.hawker, 1106, 788, 22, 38, 0, 0, 22, 38)
+  c.restore()
+}
+
+function noodleBowl(c) {
+  // Clear the old chopstick ends and continue the far wrist and bowl
+  // behind the strands. Keep the knuckles in front of the bamboo shafts.
+  c.save()
+  c.clip(new Path2D(`
+    M388 927 H412 V941 Q400 943 388 947 Z
+    M417 964 Q421 982 392 997 V1015 H425 V964 Z
+  `))
+  c.drawImage(art.hawker, 376, 926, 12, 24, 388, 926, 25, 24)
+  c.drawImage(art.hawker, 427, 963, 10, 30, 392, 963, 34, 35)
+  c.drawImage(art.hawker, 372, 1001, 17, 13, 392, 998, 34, 17)
+  c.restore()
+
+  c.save()
+  c.lineCap = 'round'
+  const shafts = new Path2D('M369 919 L445 965 M363 931 L445 969')
+  c.lineWidth = 4.5
+  c.strokeStyle = '#3b190ec4'
+  c.stroke(shafts)
+  c.lineWidth = 3
+  c.strokeStyle = '#a9632e'
+  c.stroke(shafts)
+  c.save()
+  c.translate(0, -1)
+  c.lineWidth = 1.25
+  c.strokeStyle = '#ffda98'
+  c.stroke(shafts)
+  c.restore()
+  c.save()
+  c.clip(new Path2D('M390 949 Q421 935 417 950 Q424 951 420 960 H395 Z'))
+  c.drawImage(art.hawker, 390, 940, 34, 21, 390, 940, 34, 21)
+  c.restore()
+  // Drape the original noodles into the bowl from a single pinch.
+  c.save()
+  c.clip(new Path2D('M437 966 Q433 998 406 1014 L431 1012 Q442 987 443 966 Z'))
+  c.transform(1, 0, -0.43, 1, 440, 965)
+  c.drawImage(art.hawker, 396, 994, 20, 17, -15, 0, 32, 50)
+  c.restore()
+  for (let i = 0; i < 7; i++) {
+    const x = 436 + i
+    const wave = Math.sin(i * 4) * 6
+    c.beginPath()
+    c.moveTo(x - 4, 976 + wave)
+    c.bezierCurveTo(x - 4, 960, x + 4, 960, x + 1, 974)
+    c.bezierCurveTo(x + wave, 996, 407 + i * 5, 1001 + wave, 399 + i * 5, 1012)
+    c.lineWidth = 2.5
+    c.strokeStyle = '#783e12'
+    c.stroke()
+    c.lineWidth = 1.4
+    c.strokeStyle = i % 2 ? '#b8701b' : '#f7bb48'
+    c.stroke()
+  }
+  c.restore()
+}
+
 // Paint the lightboxes in plate space. Trace the large Chinese lettering
 // explicitly so the signs work offline even without CJK system fonts.
 function stallSigns() {
@@ -266,27 +350,9 @@ function hawkerPlate() {
   c.fillStyle = shade
   c.fillRect(0, -padding, plate.width, padding)
   c.drawImage(stalls, 0, 0)
-  // Weathered enamel address plate hung from the lintel.
-  c.save()
-  c.translate(1152, 401)
-  c.shadowColor = '#1c0909b8'
-  c.shadowBlur = 11
-  c.shadowOffsetY = 6
-  c.fillStyle = '#213f34'
-  c.beginPath()
-  c.roundRect(-195, -32, 390, 64, 7)
-  c.fill()
-  c.shadowColor = 'transparent'
-  c.strokeStyle = c.fillStyle = '#ffebbc'
-  c.lineWidth = 2
-  c.strokeRect(-188, -26, 376, 52)
-  c.fillRect(-112, -26, 2, 52)
-  c.textAlign = 'center'
-  c.font = 'bold 44px Sans, sans-serif'
-  c.fillText('51', -150, 15)
-  c.font = 'bold 30px Sans, sans-serif'
-  c.fillText('Old Airport Road', 37, 11, 271)
-  c.restore()
+  seatedDiner(c)
+  noodleBowl(c)
+  addressSign(c)
   const sun = c.createRadialGradient(1152, 542, 58, 1152, 542, 347)
   sun.addColorStop(0, '#bc62274d')
   sun.addColorStop(1, '#b95e2000')
@@ -295,6 +361,78 @@ function hawkerPlate() {
   c.filter = 'blur(5px)'
   c.drawImage(breakfastTable(), 0, 1160)
   return plate
+}
+
+function addressSign(c) {
+  // Brass hangers disappear into the roof behind the enamel address plate.
+  c.save()
+  c.translate(1152, 398)
+  for (const x of [-164, 164]) {
+    c.fillStyle = '#180f0a'
+    c.fillRect(x - 2, -104, 4, 77)
+    c.fillRect(x - 6, -108, 12, 6)
+    c.fillRect(x - 5, -39, 10, 13)
+    c.fillStyle = '#bd8d5c99'
+    c.fillRect(x, -102, 1, 73)
+    c.fillRect(x - 3, -38, 6, 1)
+  }
+  const sign = new Path2D()
+  sign.roundRect(-195, -32, 390, 64, 7)
+  c.shadowColor = '#1c0909b8'
+  c.shadowBlur = 8
+  c.shadowOffsetY = 4
+  c.fillStyle = '#120e0b'
+  c.fill(sign)
+  c.shadowColor = 'transparent'
+  const lip = c.createLinearGradient(0, -32, 0, 32)
+  lip.addColorStop(0, '#ac825c')
+  lip.addColorStop(0.1, '#503324')
+  lip.addColorStop(0.92, '#211511')
+  lip.addColorStop(1, '#ebad64')
+  c.strokeStyle = lip
+  c.lineWidth = 5
+  c.stroke(sign)
+  const enamel = c.createLinearGradient(-23, -32, -11, 32)
+  enamel.addColorStop(0, '#0a201e')
+  enamel.addColorStop(0.1, '#214c48')
+  enamel.addColorStop(0.55, '#103a34')
+  enamel.addColorStop(0.59, '#0a302c')
+  enamel.addColorStop(0.92, '#092924')
+  enamel.addColorStop(1, '#4d5339')
+  c.fillStyle = enamel
+  c.fill(sign)
+  c.strokeStyle = c.fillStyle = '#ffebbc'
+  c.lineWidth = 2
+  c.beginPath()
+  c.roundRect(-189, -26, 378, 52, 3)
+  c.stroke()
+  c.fillRect(-112, -26, 2, 52)
+  for (const x of [-181, 181]) {
+    for (const y of [-18, 18]) {
+      oval(c, x, y + 1, 3, 3, '#061918')
+      oval(c, x, y, 2.4, 2.4, '#937654')
+      oval(c, x, y - 1, 1.8, 0.9, '#fff2c1')
+    }
+  }
+  c.fillStyle = '#fff2ce'
+  c.shadowColor = '#081a16'
+  c.shadowOffsetY = 1.5
+  c.shadowBlur = 1.5
+  c.textAlign = 'center'
+  c.font = 'bold 44px Sans, sans-serif'
+  c.fillText('51', -148, 15)
+  c.font = 'bold 30px Sans, sans-serif'
+  c.fillText('Old Airport Road', 36, 11, 269)
+  c.shadowColor = 'transparent'
+  const reflection = c.createLinearGradient(-155, -32, 145, 36)
+  reflection.addColorStop(0, '#ffe8ac00')
+  reflection.addColorStop(0.28, '#ffedc120')
+  reflection.addColorStop(0.36, '#ffedc108')
+  reflection.addColorStop(0.93, '#ffedc100')
+  reflection.addColorStop(1, '#ffedc116')
+  c.fillStyle = reflection
+  c.fill(sign)
+  c.restore()
 }
 
 // Finish the distant waterfront in the gap between the Flyer and the

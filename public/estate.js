@@ -48,18 +48,81 @@ function headlamps(c, nose, top, car, t) {
   c.restore()
 }
 
-function rollingStock({ c, t }, nose, rail, car, speed, braking) {
+// Work in the illustration's 1200-unit profile. Rebuild the saloon once,
+// using the rounded rear shell in place of the driver's cab.
+function saloon(swapBays) {
+  const car = document.createElement('canvas')
+  car.width = Math.round(art.mrt.width * 0.8)
+  car.height = art.mrt.height
+  const c = car.getContext('2d')
+  const scale = car.width / 960
+  c.scale(scale, scale)
+  const height = car.height / scale
+  c.drawImage(art.mrt, 0, 0, 1200, height)
+  const patch = (source, dest, y, width, h) => {
+    c.drawImage(art.mrt, source * scale, y * scale, width * scale, h * scale, dest, y, width, h)
+  }
+  c.save()
+  c.translate(960, 0)
+  c.scale(-1, 1)
+  // Keep the roof vents and the wheel assembly whole at the joins.
+  for (const [y, width, h] of [[0, 480, 60], [60, 72, 204], [264, 275, height - 264]]) {
+    c.clearRect(0, y, width, h)
+    patch(0, 0, y, width, h)
+  }
+  c.restore()
+
+  // Exchange the passenger bays and the weathered steel beneath them.
+  // Keep the display lettering upright and the door jambs in register.
+  if (swapBays) {
+    patch(530, 187, 60, 184, 102)
+    patch(187, 530, 60, 184, 102)
+    patch(552, 212, 214, 125, 37)
+    patch(212, 552, 214, 125, 37)
+  } else {
+    patch(288, 600, 215, 94, 28)
+    patch(604, 217, 215, 94, 28)
+  }
+  // Standing commuters silhouetted through the amber glass.
+  const passengers = swapBays ? [[229, 91, 4], [334, 108, -3], [581, 99, -1]] :
+    [[247, 103, 2], [565, 94, 3], [687, 111, -3]]
+  c.globalAlpha = 0.89
+  for (const [x, y, lean] of passengers) {
+    const shade = c.createLinearGradient(x - 19, y, x + 18, y)
+    shade.addColorStop(0, '#a56733')
+    shade.addColorStop(0.18, '#503321')
+    shade.addColorStop(1, '#241f24')
+    c.fillStyle = shade
+    c.beginPath()
+    c.moveTo(x - 17, 152)
+    c.quadraticCurveTo(x - 20, y + 17, x - 6, y + 15)
+    c.lineTo(x - 6, y + 7)
+    c.lineTo(x + 6, y + 7)
+    c.lineTo(x + 6, y + 14)
+    c.quadraticCurveTo(x + 21, y + 16, x + 16, 152)
+    c.fill()
+    oval(c, x + lean, y, 10, 13, shade, lean * 0.1)
+  }
+  return car
+}
+
+function rollingStock({ c, t }, nose, rail, car, speed, braking, cars) {
   const height = car * art.mrt.height / art.mrt.width
   const top = rail - height + speed * height * 0.012 * Math.sin(t * 37)
-  c.fillStyle = '#0f1720'
-  if (nose > car) c.fillRect(0, top + height * 0.14, nose - car * 0.1, height * 0.62)
-  // Crop the driver cab off the trailing cars.
   let end = nose
   for (let i = 0; i < 6 && end > 0; i++) {
-    const portion = i ? 0.87 : 1
+    const portion = i ? 0.8 : 1
     const start = end - car * portion
-    c.drawImage(art.mrt, 0, 0, art.mrt.width * portion, art.mrt.height,
-      start, top, car * portion, height)
+    if (i < 5 && start > 0) {
+      // Recessed rubber gangway with fluted seals between the curved ends.
+      c.fillStyle = '#10131c'
+      c.fillRect(start - car * 0.028, top + height * 0.13, car * 0.047, height * 0.65)
+      for (let rib = -3; rib <= 1; rib++) {
+        c.fillStyle = '#333846'
+        c.fillRect(start + rib * car * 0.0045, top + height * 0.14, car * 0.002, height * 0.59)
+      }
+    }
+    c.drawImage(i ? cars[i % 2] : art.mrt, start, top, car * portion, height)
     end = start - car * 0.009
     c.save()
     c.beginPath()
@@ -94,8 +157,9 @@ function rollingStock({ c, t }, nose, rail, car, speed, braking) {
   headlamps(c, nose, top, car, t)
 }
 
-function stopLine({ c, t, w }, rail, car, target, perfect) {
-  const color = perfect ? '#8affd5' : '#ffdd65'
+function stopLine({ c, t, w }, rail, car, target, stopped, miss) {
+  let color = stopped ? '#8affd5' : '#ffdd65'
+  if (miss) color = miss < 0 ? '#79deff' : '#ff846e'
   const x = w * target
   const top = rail - car * 0.335
   const size = clamp(car * 0.026, 9, 20)
@@ -110,18 +174,28 @@ function stopLine({ c, t, w }, rail, car, target, perfect) {
   c.fillStyle = color
   c.fillRect(x - 1.2, top, 2.4, rail - top + size * 0.45)
   c.fillRect(x - 0.04 * w, rail, w * 0.08, size * 0.3)
+  c.save()
+  // Point back toward the stop from the side on which the train ended.
+  const pulse = 0.15 * Math.cos(5 * t)
+  c.translate(x, top - size * (miss ? 1 : 0.21 + pulse))
+  if (miss) {
+    c.rotate(Math.sign(miss) * Math.PI / 2)
+    c.translate(0, -pulse * size)
+    c.fillRect(-size * 0.19, -size * 2.3, size * 0.38, size * 1.5)
+  }
   c.beginPath()
-  const tip = top - size * (0.21 + 0.15 * Math.cos(5 * t))
-  c.moveTo(x - size, tip - size * 1.25)
-  c.lineTo(x, tip)
-  c.lineTo(x + size, tip - size * 1.25)
-  c.lineTo(x, tip - size * 0.94)
+  c.moveTo(-size, -size * 1.25)
+  c.lineTo(0, 0)
+  c.lineTo(size, -size * 1.25)
+  c.lineTo(0, -size * 0.94)
   c.fill()
+  c.restore()
   c.shadowBlur = 0
   bloom(c, x, rail, size * 4, size * 1.3, color + 'aa')
 }
 
 export function train() {
+  const cars = [saloon(false), saloon(true)]
   let front = -0.09
   let speed = 0.27
   let braking = false
@@ -155,17 +229,24 @@ export function train() {
     c.globalCompositeOperation = 'lighter'
     const sun = left + width * 0.684
     bloom(c, sun, top + height * 0.35, height * 0.28, height * 0.23, '#ffb56940')
-    // Passing traffic behind the piers.
+    // Clip the full light trails and their reflections to the road openings
+    // between tree crowns and piers in the 1200 x 670 viaduct plate.
+    c.beginPath()
+    for (const [x, y, right, bottom] of [[168, 561, 269, 617], [320, 562, 347, 580],
+      [585, 561, 922, 605], [585, 605, 902, 616], [975, 561, 1200, 615]]) {
+      c.rect(left + width * x / 1200, top + height * y / 670,
+        width * (right - x) / 1200, height * (bottom - y) / 670)
+    }
+    c.clip()
     for (let i = 0; i < 6; i++) {
       const u = (i * 0.181 + t * 0.073) % 1
-      if (Math.abs(u - 0.24) < 0.026 || Math.abs(u - 0.81) < 0.025) continue
-      const y = top + height * (0.882 - (i % 3) * 0.024)
+      const y = top + height * (0.891 - (i % 3) * 0.021)
       const tint = i % 2 ? '#ff592cc7' : '#ffe583a8'
       bloom(c, left + width * u, y, height * 0.047, height * 0.005, tint)
       bloom(c, left + width * u, y + height * 0.03, height * 0.025, height * 0.027, tint.slice(0, 7) + '42')
     }
     c.restore()
-    rollingStock(view, front * w, rail, car, stopped ? 0 : speed, braking)
+    rollingStock(view, front * w, rail, car, stopped ? 0 : speed, braking, cars)
     // Bring the wet railing in front of the wheels.
     const edge = 0.636
     c.drawImage(art.viaduct, 0, edge * art.viaduct.height,
@@ -176,7 +257,7 @@ export function train() {
       const y = h * ((i * 0.379 + t * (0.42 + i % 4 * 0.08)) % 1)
       oval(c, x, y, 0.42, 2 + i % 5, '#fff6da24', -0.14)
     }
-    stopLine(view, rail, car, target, stopped && hit)
+    stopLine(view, rail, car, target, stopped, stopped && !hit ? delta : 0)
     if (stopped) {
       hint(
         (hit
@@ -278,11 +359,41 @@ const portalShader = `
   }
 `
 
-function portal(renderer) {
+// Regrade the sunset glint on the stone once, before either renderer
+// samples it. The color blend preserves the texture of the wet stone.
+function moonlitPlate() {
+  const plate = document.createElement('canvas')
+  plate.width = art.night.width
+  plate.height = art.night.height
+  const c = plate.getContext('2d')
+  c.drawImage(art.night, 0, 0)
+  c.scale(plate.width / 1200, plate.height / 670)
+  c.beginPath()
+  c.moveTo(0, 536)
+  c.lineTo(355, 489)
+  c.lineTo(369, 507)
+  c.lineTo(548, 506)
+  c.lineTo(548, 670)
+  c.lineTo(0, 670)
+  c.clip()
+  c.globalCompositeOperation = 'color'
+  c.translate(285, 544)
+  c.rotate(-0.155)
+  c.scale(310, 85)
+  const silver = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+  silver.addColorStop(0, '#b5cdf1')
+  silver.addColorStop(0.53, '#b7c8e4f0')
+  silver.addColorStop(1, '#b0c9f300')
+  c.fillStyle = silver
+  c.fillRect(-1, -1, 2, 2)
+  return plate
+}
+
+function portal(renderer, moonlit) {
   const scene = new THREE.Scene()
   const camera = new THREE.Camera()
   const dayPlate = new THREE.Texture(art.day)
-  const nightPlate = new THREE.Texture(art.night)
+  const nightPlate = new THREE.CanvasTexture(moonlit)
   dayPlate.needsUpdate = nightPlate.needsUpdate = true
   const uniforms = {
     dayPlate: { value: dayPlate },
@@ -323,9 +434,9 @@ function portal(renderer) {
   return draw
 }
 
-function paintPortal({ c, w, h }, crop, u, v, night, radius, blink) {
-  const current = night ? art.night : art.day
-  c.drawImage(night ? art.day : art.night, ...crop)
+function paintPortal({ c, w, h }, crop, u, v, night, radius, blink, moonlit) {
+  const current = night ? moonlit : art.day
+  c.drawImage(night ? art.day : moonlit, ...crop)
   c.save()
   c.beginPath()
   c.arc(u * w, v * h, radius, 0, tau)
@@ -359,15 +470,24 @@ function skyLights({ c, t, w, h }, crop, night, u, v, radius) {
   if (!night) c.rect(0, 0, w, h)
   c.arc(w * u, h * v, radius, 0, tau)
   c.clip('evenodd')
+  // Follow the roofline in plate space, including the stepped block on
+  // the right. Keep a little clearance for the refracting wave.
+  c.beginPath()
+  c.moveTo(left, top)
+  for (const [x, y] of [[940, 0], [940, 116], [866, 128], [866, 168],
+    [762, 178], [700, 198], [695, 172], [580, 186], [372, 188], [405, 0]]) {
+    c.lineTo(left + width * x / 1200, top + height * y / 670)
+  }
+  c.clip()
   for (let i = 0; i < 97; i++) {
     const x = left + width * (0.54 + 0.212 * Math.sin(i * 649 + t * 0.002))
     const y = top + height * (0.13 + 0.12 * Math.cos(i * 367))
     const light = Math.max(0, Math.sin(t * (1 + i % 3) + i * 17)) ** 9
-    c.globalAlpha = light * 0.7
-    const size = (i % 5 + 1) * height * 0.00125
-    bloom(c, x, y, size, size, '#75baff80')
-    oval(c, x, y, 0.6, size, '#c6eaff')
-    oval(c, x, y, size, 0.6, '#f5f5ff')
+    c.globalAlpha = light * 0.58
+    const size = (i % 5 + 2) * height * 0.001
+    bloom(c, x, y, size * 1.4, size * 1.4, '#75baff80')
+    bloom(c, x, y, size * 0.32, size, '#c6eaffdf')
+    bloom(c, x, y, size, size * 0.32, '#f5f5ffdf')
   }
   const streak = ((t + 4) % 5.2) / 0.95
   if (streak < 1) {
@@ -390,7 +510,8 @@ function skyLights({ c, t, w, h }, crop, night, u, v, radius) {
 
 export function nightfall() {
   const renderer = makeRenderer()
-  const effect = renderer && portal(renderer)
+  const moonlit = moonlitPlate()
+  const effect = renderer && portal(renderer, moonlit)
   let night = false
   let transition = 1
   let u = 0.5
@@ -407,15 +528,19 @@ export function nightfall() {
     const reach = Math.hypot(w * Math.max(u, 1 - u), h * Math.max(v, 1 - v))
     const radius = (reach + 0.14 * Math.min(w, h)) * (1 - (1 - transition) ** 1.35)
     const pulse = Math.sin(transition * Math.PI)
-    const zoom = 1.07 + 0.045 * Math.sin(t * 0.5) + pulse * 0.045
+    const wide = clamp((w / h - 1.6) / 0.5)
+    const zoom = 1 + (0.07 + 0.045 * Math.sin(t * 0.5) + pulse * 0.045) * (1 - 0.8 * wide)
     const crop = fit(view, art.day, zoom, 0.665 + 0.021 * Math.sin(t * 0.39))
     crop[1] += (h - crop[3]) * (0.04 * Math.sin(t * 0.53) - 0.085)
+    // Keep the dangling paw (y = 603 on the plate) clear of the bottom.
+    crop[1] = Math.min(crop[1], h * 0.946 - crop[3] * 0.9)
     const blink = Math.max(
       clamp((0.155 - Math.abs((t % 4.9) - 2.25)) * 9),
       clamp((0.10 - Math.abs(transition - 0.11)) * 10),
     )
-    const draw = effect && !renderer.getContext().isContextLost() ? effect : paintPortal
-    draw(view, crop, u, v, night, radius, blink, pulse)
+    if (effect && !renderer.getContext().isContextLost()) {
+      effect(view, crop, u, v, night, radius, blink, pulse)
+    } else paintPortal(view, crop, u, v, night, radius, blink, moonlit)
     skyLights(view, crop, night, u, v, radius)
     c.save()
     c.globalCompositeOperation = 'lighter'
@@ -531,7 +656,12 @@ function porcelain(texture, tile) {
       varying vec3 local, facing, eye;
       void main() {
         local = position;
-        facing = normalMatrix * normal;
+        // Interpolate one continuous quarter-round normal across the
+        // extruded lip instead of lighting each flat bevel facet.
+        vec2 rim = position.xy - clamp(position.xy, -.427, .427);
+        float rise = clamp((position.z + .025) / .025, 0., 1.);
+        vec2 outward = normalize(rim) * sqrt(max(0., 1. - rise * rise));
+        facing = normalMatrix * vec3(outward, rise);
         vec4 view = modelViewMatrix * vec4(position, 1.);
         eye = -view.xyz;
         gl_Position = projectionMatrix * view;
@@ -549,9 +679,9 @@ function porcelain(texture, tile) {
         float diffuse = dot(N, normalize(vec3(-.56, .64, .69)));
         float metal = .4 + .6 * diffuse;
         vec3 gold = mix(vec3(.65,.37,.16), vec3(1.,.9,.57), metal);
-        gold *= .87 + .23 * sin(local.z * 155.);
+        gold *= mix(.48, .98, smoothstep(-.165, -.018, local.z));
         gold += vec3(.4, .35, .2) * pow(max(0., diffuse), 14.);
-        gold += focus * vec3(.57, .36, .06);
+        gold += focus * vec3(.42, .28, .06) * smoothstep(-.14, 0., local.z);
         rgb *= .82 + .26 * diffuse;
         rgb = mix(rgb, gold, max(edge * (.29 + .71 * focus), smoothstep(.0, .012, -local.z)));
         // Broad reflection of a window, broken up by the bevels.
@@ -654,11 +784,20 @@ export function puzzle() {
   let solvedAt = Infinity
   const frame = (view) => {
     const { c, w, h, x, y, t, dt, pressed, hint } = view
-    const edge = Math.min(w * 0.91, h * 0.71)
+    const reveal = clamp((t - solvedAt - 0.48) * 2)
+    const settle = reveal * reveal * (3 - 2 * reveal)
+    const edge = Math.min(w * 0.91, h * mix(0.71, 0.83, settle))
+    const rise = Math.max(0, edge - h * 0.71) * 0.16
     const cell = edge / 3
     const left = (w - edge) / 2
     const top = (h - edge) / 2
     courtyard(view, backdrop)
+    c.save()
+    if (reveal > 0) {
+      c.fillStyle = 'rgba(5, 17, 24, ' + settle * 0.58 + ')'
+      c.fillRect(0, 0, w, h)
+      c.translate(0, -rise)
+    }
     tray(view, edge)
     if (solvedAt === Infinity && pressed && x >= left && x < left + edge && y >= top && y < top + edge) {
       const pick = Math.floor((x - left) / cell) + 3 * Math.floor((y - top) / cell)
@@ -693,7 +832,6 @@ export function puzzle() {
       pose.lift = arc * (pose.over ? 0.92 : 0.36) + pose.focus * 0.39
       pose.shine = elapsed < 0.95 ? elapsed * 3.1 - 0.9 : (t % 5) * 2.2 - i % 3 - Math.floor(i / 3) * 0.3 - 0.3
     })
-    const reveal = clamp((t - solvedAt - 0.48) * 2)
     if (reveal < 1) {
       const draw = world && !renderer.getContext().isContextLost() ? world : paintTiles
       draw(view, poses, edge)
@@ -703,7 +841,6 @@ export function puzzle() {
       c.drawImage(art.katong, left, top, edge, edge)
       c.globalAlpha = 1
     }
-    c.save()
     c.globalCompositeOperation = 'lighter'
     const glint = (t % 4.8) * 0.61
     if (glint < 1) {
@@ -746,39 +883,47 @@ const silks = [
   ['#8a0c1f', '#ec332a', '#ff9762'],
 ]
 
-function streamer({ c, w, h, t }, path, span, index) {
+function streamer({ c, w, h, t }, path, span, angle, index) {
   const colors = silks[index]
   const side = index - 2
-  const length = 64 - 6 * Math.abs(side)
+  const root = path[0]
+  const lag = [48, 58, 64, 54, 44][index]
+  const length = 0.84 + (lag - 44) * 0.014
+  // Each silk leaves its own tail feather. Use delayed positions as control
+  // points, not waypoints: a hard reversal pulls a broad fold into the silk.
+  const drift = fraction => {
+    const past = path[Math.round(lag * fraction)]
+    return 1.5 * Math.tanh((past.x - root.x) * w / (1.5 * span))
+  }
+  const shoulder = drift(0.36)
+  const bend = drift(0.71)
+  const tip = drift(1)
+  const stretch = length + 0.28 * Math.tanh((path[lag].y - root.y) * h / span)
+  const wind = 0.34 * Math.sin(t * 0.89) - 0.23
+  const attach = side * 0.028
   const points = []
-  for (let i = 0; i <= length; i++) {
-    const s = i / length
-    const wave = 4.5 * t - 11 * s + side * 0.6
-    const spread = side * 0.116 + 0.14 * Math.sin(wave) + 0.06 * Math.sin(wave * 1.46)
-    const wind = 0.34 * Math.sin(t * 0.89 - s * 2.4) - 0.23
+  const segments = 64
+  for (let i = 0; i <= segments; i++) {
+    const s = i / segments
+    const a = 1 - s
+    const sweep = -Math.sin(angle) * s * a ** 3 +
+      s * s * (6 * a * a * shoulder + 4 * s * a * bend + s * s * tip)
+    const wave = t * (3.5 + 0.14 * side) - s * (9.5 + side * 0.55) + side * 1.28
+    const flutter = 0.085 * Math.sin(wave) + 0.026 * Math.sin(wave * 1.46)
+    const spread = side * 0.12 + s * (flutter + wind)
     points.push({
-      x: path[i].x * w + span * (side * 0.014 + s * (spread + wind)),
-      y: path[i].y * h + span * s * (1.06 - Math.abs(side) * 0.085 + 0.065 * Math.cos(wave)),
+      x: root.x * w + span * (attach * Math.cos(angle) + sweep + s * spread),
+      y: root.y * h + span * (attach * Math.sin(angle) + s * (stretch + 0.03 * Math.cos(wave))),
     })
   }
 
-  // Smooth cusps introduced by abrupt direction changes and slow frames.
-  for (let pass = 0; pass < 3; pass++) {
-    for (let i = 1; i < length; i++) {
-      const a = points[i - 1]
-      const b = points[i + 1]
-      points[i].x = mix(points[i].x, (a.x + b.x) / 2, 0.74)
-      points[i].y = mix(points[i].y, (a.y + b.y) / 2, 0.74)
-    }
-  }
-
   let last
-  for (let i = 0; i <= length; i++) {
+  for (let i = 0; i <= segments; i++) {
     const { x, y } = points[i]
     const before = points[Math.max(0, i - 1)]
-    const after = points[Math.min(length, i + 1)]
+    const after = points[Math.min(segments, i + 1)]
     const rot = Math.atan2(after.y - before.y, after.x - before.x)
-    const s = i / length
+    const s = i / segments
     const twist = s * 12.5 - t * 4.8 + side * 0.93
     const face = Math.sin(twist)
     const width = (index % 2 ? 0.013 : 0.021) * span * (0.18 + 0.82 * Math.abs(face)) * (1 - 0.48 * s)
@@ -809,22 +954,49 @@ function streamer({ c, w, h, t }, path, span, index) {
   }
 }
 
-function phoenix({ c, t }, span, bank) {
+function wingProfile(t, span, bank, angle) {
   const image = art.phoenix
   const height = span * image.height / image.width
   // Warp narrow strips using matched tangents so the spar flexes continuously.
   const strips = 46
-  const flutter = (f) => {
+  const scaleX = 1 - 0.14 * Math.abs(bank)
+  const scaleY = 1 + 0.034 * Math.sin(4.6 * t)
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  let left = 0, right = 0, top = 0, bottom = 0
+  const offsets = []
+  for (let i = 0; i <= strips; i++) {
+    const f = i * 2 / strips - 1
     const dist = Math.abs(f)
     const wing = clamp((dist - 0.16) / 0.84)
     const wave = Math.sin(t * 4.6 - dist * 1.65)
-    return span * wing ** 1.55 * (0.088 * wave + 0.032 * Math.sin(t * 8 + f * 6) - f * bank * 0.11)
+    const y = span * wing ** 1.55 * (0.088 * wave + 0.032 * Math.sin(t * 8 + f * 6) - f * bank * 0.11)
+    offsets.push(y)
+    // Project the flexed edges before clamping the flight centre. The
+    // outer feathers finish well above the central tail in the artwork.
+    const x = f * span * 0.5 * scaleX
+    const feather = dist > 0.32 ? 0.29 : 0.575
+    for (const edge of [-0.425, feather]) {
+      const dy = (y + edge * height) * scaleY
+      const px = x * cos - dy * sin
+      const py = x * sin + dy * cos
+      left = Math.max(left, -px)
+      right = Math.max(right, px)
+      top = Math.max(top, -py)
+      bottom = Math.max(bottom, py)
+    }
   }
+  return { offsets, scaleX, scaleY, height, left, right, top, bottom }
+}
+
+function phoenix({ c }, span, { offsets, scaleX, scaleY, height }) {
+  const image = art.phoenix
+  const strips = offsets.length - 1
   c.save()
-  c.scale(1 - 0.14 * Math.abs(bank), 1 + 0.034 * Math.sin(4.6 * t))
+  c.scale(scaleX, scaleY)
   for (let i = 0; i < strips; i++) {
-    const y = flutter(i * 2 / strips - 1)
-    const nextY = flutter((i + 1) * 2 / strips - 1)
+    const y = offsets[i]
+    const nextY = offsets[i + 1]
     const width = span / strips
     c.save()
     c.transform(1, (nextY - y) / width, 0, 1, i * width - span * 0.5, y)
@@ -860,30 +1032,32 @@ export function kite() {
     crop[1] *= clamp(0.55 + cameraY, 0.15, 1.9)
     c.drawImage(art.barrage, ...crop)
     const span = Math.min(0.625 * w, 0.52 * h) * (1 + 0.12 * Math.sin(t * 1.43) + 0.18 * (cameraY - 0.33))
-    const X = u * w
-    const Y = v * h
     const angle = bank + 0.095 * Math.sin(t * 3)
-    const rootX = X - span * 0.175 * Math.sin(angle)
-    const rootY = Y + span * 0.175 * Math.cos(angle)
+    const profile = wingProfile(t, span, bank, angle)
+    const margin = Math.min(w, h) * 0.026
+    const X = clamp(u * w, profile.left + margin, w - profile.right - margin)
+    const Y = clamp(v * h, profile.top + margin, h - profile.bottom - margin)
+    const rootX = X - span * 0.255 * Math.sin(angle)
+    const rootY = Y + span * 0.255 * Math.cos(angle)
     if (history[0]?.t === t) history.shift()
     history.unshift({ t, x: rootX / w, y: rootY / h })
     const path = tailPath(history, t)
     c.save()
-    c.lineWidth = 1
-    c.strokeStyle = '#452b2485'
+    c.lineWidth = clamp(span * 0.006, 1.8, 3.2)
+    c.strokeStyle = '#3b2825b8'
     c.beginPath()
     c.moveTo(w * 0.58, h)
     c.quadraticCurveTo(X + w * 0.04, Y + h * 0.43, X, Y)
     c.stroke()
-    c.translate(1, 0)
-    c.strokeStyle = '#fff8dcdf'
+    c.lineWidth *= 0.48
+    c.strokeStyle = '#fff6da'
     c.stroke()
     c.restore()
-    for (let i = 0; i < silks.length; i++) streamer(view, path, span, i)
+    for (let i = 0; i < silks.length; i++) streamer(view, path, span, angle, i)
     c.save()
     c.translate(X, Y)
     c.rotate(angle)
-    phoenix(view, span, bank)
+    phoenix(view, span, profile)
     c.restore()
     c.save()
     c.globalCompositeOperation = 'lighter'

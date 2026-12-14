@@ -128,11 +128,14 @@ function footfall({ w, h, tall, size, ceiling, gap }, bird) {
   const diner = tall ? clamp(1 - Math.abs(d - 0.28) / 0.14) : 0
   const middle = tall ? 0 : clamp(Math.min(d - 0.95, 1.85 - d) / 0.19)
   const rear = tall ? 0.005 : 0.026 - 0.017 * Math.abs(bird.pass)
-  const y = h * (p.y + entry * rear - diner * 0.01 + middle * 0.019) + lane * Math.cos(normal)
+  // Leave a narrow strip of brick under the boss for its longer meter.
+  const middleOffset = bird.boss ? 0.009 : 0.019
+  const y = h * (p.y + entry * rear - diner * 0.01 + middle * middleOffset) + lane * Math.cos(normal)
   // Reserve headroom under the cards even as the camera pushes in for
   // the boss. Use the near edge of the bricks on shallow tablet layouts.
   const scale = tall ? Math.min(size * 1.08, h * 0.72) : size
-  const natural = scale * (bird.boss ? 0.12 : bird.big ? 0.102 : 0.086)
+  const bossScale = 0.12 - middle * 0.008
+  const natural = scale * (bird.boss ? bossScale : bird.big ? 0.102 : 0.086)
   const barHeight = clamp(natural * 0.07, 3, 6) + 3
   const headroom = ceiling + barHeight + 2 * gap
   const farEdge = h * (0.3 - 0.06 * clamp(-bird.pass))
@@ -338,7 +341,7 @@ export function patrol() {
       c.save()
       c.transform(camera.zoom, 0, camera.lean, camera.zoom, camera.x, camera.y)
       c.drawImage(tall ? art.marketTall : art.market, 0, 0, w, h)
-      supper(stage, lives, hud)
+      supper(stage, lives, hud, running || Number.isFinite(startled))
       nightMarket(stage, wave, waveStart, bossEntry)
       // The flock scatters into the back of the market, behind both the
       // working stalls and the birds still marching towards supper.
@@ -350,9 +353,12 @@ export function patrol() {
       for (const [i, pad] of pads.entries()) {
         const denied = clean || reduced ? 0 : clamp(1 - (t - (pad.denied ?? -1)) / 0.33)
         c.save()
-        c.translate(5 * denied * Math.sin(denied * tau * 2.5), 0)
-        if (pad.level) stall(stage, pad, money, hud)
-        else if (!clean) socket(stage, pad, i, menu[choice], money)
+        const shake = 5 * denied * Math.sin(denied * tau * 2.5)
+        if (pad.level) stall(stage, pad, money, hud, shake)
+        else if (!clean) {
+          c.translate(shake, 0)
+          socket(stage, pad, i, menu[choice], money)
+        }
         c.restore()
       }
       const flock = birds.map((bird) => ({ bird, ...footfall(stage, bird) }))
@@ -550,6 +556,35 @@ function satayCook(c, image, column) {
   c.restore()
 }
 
+// Follow the angle of the tabletops. Narrow the far edge of the canvas
+// and let the stripes fan out towards the scalloped edge of the awning.
+function awning(c, image, upgraded) {
+  const w = image.width
+  const ridge = upgraded ? 84 : 36
+  const depth = 176 - ridge
+  for (let y = 0; y < depth; y += 2) {
+    const u = y / depth
+    const inset = w * 0.085 * (1 - u)
+    c.drawImage(image, 0, 105 + 46 * u, w, 92 / depth, inset, ridge + y, w - 2 * inset, 2)
+  }
+  c.drawImage(image, 0, 151, w, 46, 0, 176, w, 44)
+  const light = c.createLinearGradient(0, ridge, 0, 176)
+  light.addColorStop(0, '#3b1529aa')
+  light.addColorStop(0.38, '#ffce7838')
+  light.addColorStop(1, '#ef812200')
+  c.globalCompositeOperation = 'source-atop'
+  c.fillStyle = light
+  c.fillRect(0, ridge, w, depth)
+  c.globalCompositeOperation = 'source-over'
+  box(c, w / 2, ridge, w * 0.87, 10, '#ffdf99', '#653715', 4)
+  // Bulbs strung just inside the valance light the counter below.
+  for (let i = 0; i < 10; i++) {
+    const x = w * (i + 0.5) / 10
+    glow(c, x, 214, 34, 36, '#ff9f27')
+    oval(c, x, 214, 5, 6, '#fff7bd')
+  }
+}
+
 // The upgraded stall gets a second tier of its own striped canvas, with a
 // brass ridge and a pair of the market's silk lanterns under the eaves.
 function festivalCanopy(c, image) {
@@ -583,11 +618,11 @@ function cartPainting({ item, column, level }, mirrored) {
     c.translate(w, 0)
     c.scale(-1, 1)
   }
-  c.drawImage(image, 0, 86, w, 65, 0, 76, w, 107)
-  c.drawImage(image, 0, 151, w, 191, 0, 183, w, 187)
-  c.drawImage(image, 0, 342, w, 88, 0, 370, w, 130)
-  c.drawImage(image, 0, 430, w, 210, 0, 500, w, 140)
+  c.drawImage(image, 0, 197, w, 145, 0, 216, w, 154)
+  c.drawImage(image, 0, 342, w, 88, 0, 370, w, 153)
+  c.drawImage(image, 0, 430, w, 210, 0, 523, w, 117)
   if (item === menu[2]) satayCook(c, image, column)
+  awning(c, image, level === 2)
   if (level === 2) festivalCanopy(c, image)
   c.restore()
   return canvas
@@ -597,14 +632,14 @@ function cart(c, pad, x, y, width, height, tall) {
   const { painting } = pad
   c.save()
   c.imageSmoothingQuality = 'medium'
-  c.transform(1, (pad.x - 0.5) * 0.36, 0, 1, x, y)
+  c.transform(1, (pad.x - 0.5) * 0.36, (pad.x - 0.5) * 0.22, 1, x, y)
   c.drawImage(painting, -width / 2, -height, width, height)
   // Sample the original lettering directly, so even a short landscape
   // canvas gets sharp lettering when the device rotates.
   const image = art[pad.item.image]
   const signW = width * (tall ? 0.67 : 0.8)
-  const signH = height * (tall ? 0.18 : 0.23)
-  const top = -height * 0.682 - signH
+  const signH = height * (tall ? 0.18 : 0.21)
+  const top = -height * 0.647 - signH
   box(c, 0, top + signH * 0.54, signW, signH, '#301707', '#f6c977', 0.75, signH * 0.1)
   c.drawImage(image, image.width * 0.25, 0, image.width * 0.5, 86, -signW / 2, top, signW, signH)
   c.restore()
@@ -635,10 +670,10 @@ function reflection(stage, pad, x, y, width, height, kick) {
   c.restore()
 }
 
-function stall(stage, pad, money, hud) {
+function stall(stage, pad, money, hud, shake) {
   const { c, w, h, size, tall, t, reduced } = stage
-  const x = pad.x * w
-  const y = pad.y * h + size * (tall ? 0.039 : 0.031)
+  const x = pad.x * w + shake
+  const y = pad.y * h + size * (tall || pad.y > 0.5 ? 0.039 : 0.031)
   const { color } = pad.item
   let mirrored = pad.column !== 0
   if (pad.item === menu[2]) mirrored = pad.y < 0.5 ? pad.column < 2 : pad.column === 2
@@ -646,10 +681,17 @@ function stall(stage, pad, money, hud) {
   const built = clamp((t - pad.built) / 0.4)
   const kick = clamp(1 - (t - (pad.fired ?? -1)) / 0.24)
   const height = Math.min(cartHeight(pad, size, tall), h * (pad.level === 2 ? 0.135 : 0.128))
-  const width = height * (tall ? 0.78 : 0.91)
+  const width = height * (tall ? 0.84 : 0.94)
   const bounce = reduced ? 0 : 0.06 * Math.sin(tau * built) * (1 - built) - kick * 0.054
-  reflection(stage, pad, x, y, width, height, kick)
-  glow(c, x, y, height * 0.64, height * 0.16, '#0d0907')
+  const cartH = height * (tall ? 0.92 : 0.95) * (1 + bounce)
+  reflection(stage, pad, x, y, width, cartH, kick)
+  // The axle and the two little casters sit on the brass plinth.
+  glow(c, x, y - cartH * 0.04, width * 0.6, cartH * 0.14, '#0d0907')
+  for (const side of [-1, 1]) {
+    const dx = side * width * 0.31
+    const base = y + dx * (pad.x - 0.5) * 0.36
+    glow(c, x + dx, base - cartH * 0.02, width * 0.13, cartH * 0.04, '#150b06')
+  }
   if (built < 1) {
     oval(c, x, y, height * built, height * 0.42 * built, '#00000000')
     c.lineWidth = 3 * (1 - built)
@@ -660,23 +702,23 @@ function stall(stage, pad, money, hud) {
   c.globalAlpha = 0.35 + kick * 0.65
   glow(c, x, y - height * 0.52, height * 0.77, height * 0.78, color)
   c.restore()
-  cart(c, pad, x, y, width, height * (1 + bounce), tall)
+  cart(c, pad, x, y, width, cartH, tall)
   if (hud) {
-    const roof = height * (pad.level === 2 ? 1 : 0.92)
-    hud.occupied.push({ x, y: y - roof / 2, w: width, h: roof })
+    const roof = cartH * (pad.level === 2 ? 1.02 : 0.98)
+    hud.occupied.push({ x, y: y - roof / 2, w: width, h: roof, stall: true })
   }
   c.save()
   c.globalCompositeOperation = 'lighter'
   const time = (reduced ? 0 : t) + pad.x * 53
   c.globalAlpha = 0.23 + 0.08 * Math.cos(6 * time) + kick * 0.29
   for (const side of [-1, 1]) {
-    glow(c, x + side * height * 0.32, y - height * 0.78, height * 0.23, height * 0.18, color)
+    glow(c, x + side * width * 0.36, y - cartH * 0.69, height * 0.23, height * 0.18, color)
   }
-  glow(c, x, y - height * 0.38, height * 0.42, height * 0.24, color)
+  glow(c, x, y - cartH * 0.34, height * 0.42, height * 0.24, color)
   const counterX = x + width * (pad.item === menu[0] ? 0.22 : -0.24) * (mirrored ? -1 : 1)
   if (pad.item === menu[2]) {
     // A breath of sparks rises from the charcoal as the cook fans the grill.
-    const coalY = y - height * 0.36
+    const coalY = y - cartH * 0.36
     c.globalAlpha = 0.52 + kick * 0.28 + 0.16 * Math.sin(time * 17)
     glow(c, counterX, coalY, height * 0.16, height * 0.11, '#ff6b0d')
     for (let i = 0; i < 6; i++) {
@@ -688,12 +730,15 @@ function stall(stage, pad, money, hud) {
   }
   c.restore()
   const ice = pad.item === menu[1]
-  steam(c, time, counterX, y - height * 0.43, height * (ice ? 0.38 : 0.62), ice)
+  steam(c, time, counterX, y - cartH * 0.43, height * (ice ? 0.38 : 0.62), ice)
   if (hud && (pad.level === 2 || money >= 4)) {
     const font = clamp(size * 0.02, 10, 16)
-    hud.occupied.push({ x, y: y + 2, w: font * 3.65, h: font * 1.55 })
-    box(c, x, y + 2, font * 3.65, font * 1.55, '#111619', color)
-    label(c, pad.level === 2 ? 'Lv 2' : '↑ $4', x, y + 2, font, color)
+    const badgeY = y - height * 0.085
+    const badgeW = font * 3.65
+    const badgeH = font * 1.55
+    hud.occupied.push({ x, y: badgeY, w: badgeW, h: badgeH + stage.gap * 3, stall: true })
+    box(c, x, badgeY, badgeW, badgeH, '#111619', color)
+    label(c, pad.level === 2 ? 'Lv 2' : '↑ $4', x, badgeY, font, color)
   }
 }
 
@@ -727,7 +772,7 @@ function fly(c, t, big, x, y, size, direction, tilt) {
 
 function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
   const height = size * (tall ? 0.164 : 0.126)
-  const x = w * (tall ? 0.866 : 0.87)
+  const x = w * (tall ? 0.886 : 0.877)
   const y = h * 0.77
   if (u) {
     if (reduced) return
@@ -747,7 +792,13 @@ function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
     glow(c, x, y, height * 0.5, height * 0.12, '#1c0a02')
     const cx = x - height * 0.44 * jump
     const cy = y - height * (0.4 + 0.87 * jump)
-    feast(c, 2, cx - height * 0.36, cy + height * 0.16, height * 0.52)
+    // Lift the skewers from the starter, then carry them off in the beak.
+    const grab = clamp(startled / 0.13)
+    const plate = tall ? tallDishes[0] : wideDishes[0]
+    const market = tall ? art.marketTall : art.market
+    const foodX = mix((w * plate[0]) / market.width, cx - height * 0.36, grab)
+    const foodY = mix((h * plate[1]) / market.height, cy + height * 0.16, grab)
+    feast(c, 2, foodX, foodY, height * mix(0.29, 0.52, grab))
     fly(c, t, true, cx, cy, height * (1 + jump * 0.25), -1, 0.18 * jump)
     return
   }
@@ -765,19 +816,19 @@ function contactShadow(c, x, y, height, clearance, frame, direction, tilt) {
   c.save()
   c.translate(x, y)
   c.scale(direction * height, height)
-  c.globalAlpha = 0.92 - 0.58 * lift
-  glow(c, -0.04, 0.028, 0.53 + 0.1 * lift, 0.125 + 0.05 * lift, '#1b0d16')
-  c.globalAlpha = (1 - lift) * 0.94
-  glow(c, 0.045, 0.012, 0.39, 0.068, '#100708')
+  c.globalAlpha = 0.96 - 0.68 * lift
+  glow(c, -0.03, 0.004, 0.46 + 0.18 * lift, 0.088 + 0.09 * lift, '#1b0d16')
+  c.globalAlpha = 1 - lift
+  glow(c, 0.045, 0, 0.34, 0.054, '#100708')
   // Atlas toe centres measured from the middle of each walking tile.
   c.rotate(tilt)
-  c.globalAlpha = clamp(1 - clearance / (height * 0.09))
-  glow(c, frame ? -0.045 : 0.05, 0, 0.19, 0.039, '#080405')
-  if (!frame) glow(c, 0.16, -0.012, 0.18, 0.037, '#090507')
+  c.globalAlpha = clamp(1 - clearance / (height * 0.12))
+  oval(c, frame ? -0.045 : 0.05, -0.006, 0.135, 0.021, '#080405df')
+  if (!frame) oval(c, 0.16, -0.016, 0.119, 0.02, '#090507cd')
   c.restore()
 }
 
-function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }, hud) {
+function mynah({ c, t, h, reduced }, { bird, x, y, d, height, barHeight, headroom }, hud) {
   const gait = Math.sin(bird.seed * 1.7)
   // Vary the pause on planted feet and the occasional wing-assisted bound.
   // Drive both with distance so an iced bird slows its gait with its travel.
@@ -794,10 +845,12 @@ function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }
   const wing = step < (pause + 0.93) / 2 ? 2 : 3
   const bob = Math.sin(stride * Math.PI + bird.seed)
   const tilt = 0.08 * gait + 0.13 * Math.sin(step * tau) + 0.1 * bob - 0.16 * hit
-  const landing = (frame ? 1 : 0.91 - 0.08 * bob) - Math.max(0, 0.12 - step) + hit * 0.05
+  // Walkers stretch through the stride with the rear toes planted.
+  // Reserve the visible air gap for wing-assisted hops and impacts.
+  const landing = (frame ? 1 + 0.075 * hop : 0.91 - 0.08 * bob) - Math.max(0, 0.12 - step) + hit * 0.05
   const crest = frame ? (bird.big ? 0.79 : 0.69) : 0.96
   const reach = wingbeat ? (wing === 2 ? 0.84 : 0.62) : crest * landing * Math.cos(tilt) - tilt * 0.21
-  const hopHeight = hop * (bound ? 0.25 : 0.095 + 0.035 * gait)
+  const hopHeight = bound ? hop * 0.25 : 0
   const lift = clamp(y - headroom - height * reach, 0, height * (hopHeight + hit * 0.085))
   const feet = y - lift
   const entry = clamp(1 - d / 0.136)
@@ -847,6 +900,10 @@ function mynah({ c, t, reduced }, { bird, x, y, d, height, barHeight, headroom }
   hud.markers.push({
     x: x + direction * height * mix(0.07, crestX, bend),
     y: top,
+    bottom,
+    // Reserve a standing pose for the whole lane. A bobbing crest must
+    // not flip the bar between head and feet with each stride.
+    preferBelow: d > 1.06 && height + barHeight > h * (bird.boss ? 0.09 : 0.105),
     bend,
     w: height * (bird.boss ? 0.84 : 0.58) + 3,
     h: barHeight,
@@ -949,9 +1006,10 @@ function serve(stage, e, hud) {
   c.restore()
 }
 
-// Cash can float in either direction. Keep every health bar above its
-// bird, sliding along the crest first when two neighbours round the bend.
+// Cash can float in either direction. Try the crest first, then the
+// bird's feet when a stall fills the space above its head.
 function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = false) {
+  const { preferBelow = false } = marker
   const rows = marker.text ? 5 : crowded ? 6 : 2
   const inset = marker.w / 2 + gap
   const offset = marker.h / 2 + gap
@@ -960,9 +1018,10 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
   let best
   let score = Infinity
   for (let i = 0; i <= rows; i++) {
-    for (const side of marker.text && i ? [-1, 1] : [-1]) {
-      const row = above + side * i * step
-      const penalty = step * i
+    for (const side of marker.text && !i ? [-1] : [-1, 1]) {
+      const below = !marker.text && side === 1
+      const row = (below ? marker.bottom + offset : above) + side * i * step
+      const penalty = step * (i + (below === preferBelow ? 0 : 1.5))
       if (penalty >= score) continue
       const y = clamp(row, ceiling + offset, floor - offset)
       const pan = camera.x + y * camera.lean
@@ -982,7 +1041,7 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
         const cost = Math.abs(x - center) + penalty
         if (x < left || x > right || cost >= score) continue
         if (neighbors.some((p) => Math.abs(x - p.x) < inset + p.w / 2 - 0.01)) continue
-        best = { x, y }
+        best = { x, y, below }
         score = cost
       }
     }
@@ -991,7 +1050,7 @@ function markerSpot(marker, occupied, camera, w, ceiling, floor, gap, crowded = 
   return best
 }
 
-function healthBar(c, marker, { x, y }, gap) {
+function healthBar(c, marker, { x, y, below }, gap) {
   const track = marker.w - 3
   const thickness = marker.h - 3
   // One HP on the boss would otherwise be half a pixel even at desktop
@@ -1000,18 +1059,18 @@ function healthBar(c, marker, { x, y }, gap) {
   const start = x - track / 2
   const critical = marker.health <= 0.1
   const rim = critical ? '#ffbb77' : '#fff0bf80'
-  if (marker.bend > 0 || Math.abs(x - marker.x) > gap) {
-    const edge = y + marker.h / 2
-    const tip = clamp(marker.x, x - track * 0.32, x + track * 0.32)
-    c.fillStyle = rim
-    c.beginPath()
-    c.moveTo(tip - gap, edge)
-    c.lineTo(tip + gap, edge)
-    c.lineTo(tip, edge + gap)
-    c.fill()
-  }
+  const direction = below ? -1 : 1
+  const edge = y + direction * marker.h / 2
+  const tip = clamp(marker.x, x - track * 0.32, x + track * 0.32)
+  c.fillStyle = marker.color
+  c.beginPath()
+  c.moveTo(tip - gap, edge)
+  c.lineTo(tip + gap, edge)
+  c.lineTo(tip, edge + direction * gap)
+  c.fill()
   box(c, x, y, marker.w, marker.h, '#111318', rim, critical ? 1 : 0.65)
   box(c, start + fill / 2, y, fill, thickness, marker.color)
+  box(c, start + fill / 2, y - thickness * 0.23, fill - thickness * 0.6, thickness * 0.23, '#ffffff77')
   if (critical) {
     glow(c, start + fill / 2, y, thickness * 2, thickness * 1.4, marker.color)
     oval(c, start + fill / 2, y, thickness * 0.31, thickness * 0.31, '#fff5cc')
@@ -1024,8 +1083,8 @@ function drawMarkers({ c, w, h, gap, ceiling }, { occupied, markers }, camera) {
     let spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap)
     if (!spot && !marker.text) {
       // In a crowd, let a bar brush feathers before it covers another
-      // bar or the dishes. Keep the same camera and screen constraints.
-      const fixed = occupied.filter((p) => p.bar || p.table)
+      // bar, a stall plaque or the dishes.
+      const fixed = occupied.filter((p) => p.bar || p.table || p.stall)
       spot = markerSpot(marker, fixed, camera, w, ceiling, floor, gap, true)
     }
     if (!spot) continue
@@ -1077,7 +1136,7 @@ const wideLights = [
 ]
 
 // Centres and inner rims in the two market paintings, in stealing order.
-// The wide table has an extra side plate. Leave it ready for the skewers.
+// First comes the lookout's starter. The five dinner plates track lives.
 const wideDishes = [
   [2384, 1142, 29, 23],
   [2351, 1203, 35, 26],
@@ -1087,15 +1146,16 @@ const wideDishes = [
   [2436, 1192, 37, 30],
 ]
 const tallDishes = [
-  [1280, 2172, 34, 30, 2.59],
   [1296, 2109, 25, 23],
+  [1280, 2172, 34, 30, 2.59],
+  [1291, 2231, 20, 18],
   [1347, 2219, 32, 29, 1.55],
   [1413, 2170, 33, 30, 0.33],
   [1371, 2106, 33, 30, -1.12],
 ]
 const dippingBowls = { wide: [2384, 1239, 10, 8], tall: [1344, 2157, 25, 21] }
 
-function supper({ c, w, h, size, tall, t, reduced }, lives, hud) {
+function supper({ c, w, h, size, tall, t, reduced }, lives, hud, starterTaken) {
   const market = tall ? art.marketTall : art.market
   const dishes = tall ? tallDishes : wideDishes
   // Reserve the whole tabletop, including the empty plates that track losses.
@@ -1110,6 +1170,19 @@ function supper({ c, w, h, size, tall, t, reduced }, lives, hud) {
   }
   c.save()
   c.scale(w / market.width, h / market.height)
+  if (tall) {
+    // Move the small side dish to the open place at the front of the
+    // cloth, freeing its original saucer for the lookout's satay.
+    const [x, y] = tallDishes[2]
+    glow(c, x, y + 6, 34, 28, '#280916')
+    oval(c, x, y + 3, 23, 21, '#65372a')
+    oval(c, x, y, 23, 21, '#ffefce')
+    c.save()
+    oval(c, x, y, 20, 18, '#c09154')
+    c.clip()
+    c.drawImage(market, 1272, 2087, 48, 44, x - 20, y - 18, 40, 36)
+    c.restore()
+  }
   const empty = dishes.slice(0, dishes.length - lives)
   if (!lives) empty.push(tall ? dippingBowls.tall : dippingBowls.wide)
   for (const [i, [x, y, rx, ry, angle]] of empty.entries()) {
@@ -1148,6 +1221,11 @@ function supper({ c, w, h, size, tall, t, reduced }, lives, hud) {
     oval(c, 0.24, 0.32, 0.07, 0.05, '#c88440')
     if (i === 2) oval(c, 0, 0, 1, 1, '#351d1a40')
     c.restore()
+  }
+  if (!starterTaken) {
+    const [x, y, rx] = dishes[0]
+    glow(c, x, y + 5, rx * 1.4, rx, '#602710')
+    feast(c, 2, x, y, rx * 2.55)
   }
   c.restore()
   if (lives) {

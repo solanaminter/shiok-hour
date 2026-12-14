@@ -1,0 +1,100 @@
+import * as T from './coast/vendor/three.module.min.js'
+import { art, load } from './canvas.js'
+
+// Each cover has a separate relative depth map, so e.g. the wildflowers
+// move past the rider while distant buildings stay anchored.
+export function gallery(container) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  if (reduced.matches) return
+  let renderer
+  try {
+    renderer = new T.WebGLRenderer({ powerPreference: 'high-performance' })
+  } catch {
+    return
+  }
+  const surface = renderer.domElement
+  surface.setAttribute('aria-hidden', 'true')
+  container.append(surface)
+  const image = new T.Texture()
+  const depth = new T.Texture()
+  const crop = new T.Vector4()
+  const aim = new T.Vector2()
+  const motion = new T.Vector2()
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      image: { value: image },
+      depth: { value: depth },
+      crop: { value: crop },
+      motion: { value: motion },
+    },
+    vertexShader: `
+      varying vec2 st;
+      void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}
+    `,
+    fragmentShader: `
+      varying vec2 st;
+      uniform vec4 crop;
+      uniform vec2 motion;
+      uniform sampler2D image,depth;
+      void main(){
+        vec2 q=(st-.5)*.956+.5;
+        vec2 origin=crop.xy+q*crop.zw;
+        vec2 ray=motion*crop.zw;
+        float d=texture2D(depth,origin).r;
+        vec2 uv=origin+ray*(d-.12);
+        float surface=texture2D(depth,uv).r;
+        uv=origin+ray*(mix(d,surface,.62)-.12);
+        gl_FragColor=texture2D(image,uv);
+      }
+    `,
+  })
+  const screen = new T.Mesh(new T.PlaneGeometry(2, 2), material)
+  const camera = new T.Camera()
+  screen.frustumCulled = false
+  let focus,
+    request,
+    version = 0
+  function draw(now) {
+    const { clientWidth: w, clientHeight: h } = container
+    const ratio = Math.min(devicePixelRatio, 2048 / Math.max(w, h))
+    const width = Math.round(w * ratio),
+      height = Math.round(h * ratio)
+    if (surface.width !== width || surface.height !== height) renderer.setSize(width, height, false)
+    const aspect = w / h / (image.image.width / image.image.height)
+    const u = Math.min(aspect, 1),
+      v = Math.min(1 / aspect, 1)
+    crop.set((1 - u) * focus, (1 - v) * 0.5, u, v)
+    motion.x += 0.055 * (aim.x + 0.011 * Math.sin(now * 0.00052) - motion.x)
+    motion.y += 0.055 * (aim.y + 0.008 * Math.cos(now * 0.0007) - motion.y)
+    renderer.render(screen, camera)
+    request = requestAnimationFrame(draw)
+  }
+  window.addEventListener('pointermove', (event) => {
+    aim.set((event.clientX / innerWidth - 0.5) * 0.021, (0.5 - event.clientY / innerHeight) * 0.018)
+  })
+  function stop() {
+    version++
+    cancelAnimationFrame(request)
+    surface.style.opacity = '0'
+  }
+  return {
+    stop,
+    async show(scene) {
+      stop()
+      const current = version
+      const name = scene.art[0]
+      try {
+        await load([name, name + 'Depth'])
+      } catch {
+        return
+      }
+      if (current !== version) return
+      image.image = art[name]
+      depth.image = art[name + 'Depth']
+      image.needsUpdate = depth.needsUpdate = true
+      focus = (scene.focus || 50) / 100
+      draw(performance.now())
+      surface.style.opacity = '1'
+    },
+  }
+}

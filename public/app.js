@@ -1,10 +1,12 @@
 import { scenes } from './scenes.js'
 import { load } from './canvas.js'
+import { gallery } from './gallery.js'
 
 const $ = (selector) => document.querySelector(selector)
 const canvas = $('canvas')
 const context = canvas.getContext('2d')
 const strip = $('#strip')
+const covers = gallery($('#poster'))
 const music = new Audio()
 music.loop = true
 music.volume = 0.55
@@ -121,6 +123,7 @@ function show(number) {
   document.title = scene.title.replace('|', ' ') + ' • Shiok Hour'
   $('#poster').style.backgroundImage = 'url(art/' + scene.art[0] + '.webp)'
   $('#poster').style.backgroundPosition = (scene.focus || 50) + '% center'
+  covers?.show(scene)
   $('#location').textContent = scene.place
   $('h1').innerHTML = scene.title.replace('|', '<br>')
   $('#tag').textContent = scene.tag
@@ -150,6 +153,7 @@ async function play() {
   input.t = 0
   previous = performance.now()
   $('main').classList.add('active')
+  covers?.stop()
   canvas.focus({ preventScroll: true })
   frame?.close?.()
   frame = scene.create()
@@ -173,7 +177,7 @@ scenes.forEach((scene, i) => {
   const button = document.createElement('button')
   button.title = scene.title.replace('|', ' ')
   button.setAttribute('aria-label', button.title)
-  button.style.backgroundImage = 'url(art/' + scene.art[0] + '.webp)'
+  button.style.backgroundImage = 'url(art/' + scene.art[0] + 'Thumb.webp)'
   button.onclick = () => show(i)
   strip.append(button)
 })

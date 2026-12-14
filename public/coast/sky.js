@@ -5,15 +5,15 @@ const skyColor = `
 uniform sampler2D clouds;
 uniform float time;
 vec3 skyColor(vec3 ray){
-  float u=atan(ray.x,-ray.z)/6.2831853+.23+.00057*time;
-  float v=clamp(.19+1.06*asin(clamp(ray.y,-1.,1.)),0.,1.);
+  float u=atan(ray.x,-ray.z)/6.2831853+.378+.00057*time;
+  float v=clamp(.135+1.19*asin(clamp(ray.y,-1.,1.)),0.,1.);
   // The panorama wraps twice. Explicit derivatives avoid the mip seam at atan's cut.
   vec2 uv=vec2(u*2.,v);
   vec3 sky=textureGrad(clouds,uv,clamp(dFdx(uv),-.01,.01),clamp(dFdy(uv),-.01,.01)).rgb;
-  sky=mix(vec3(.81,.919,.935),sky,smoothstep(-.04,.13,ray.y));
-  sky=mix(sky,vec3(.065,.34,.645),smoothstep(.54,.81,ray.y));
-  float sun=max(0.,dot(ray,normalize(vec3(-.56,.41,-.88))));
-  return sky+vec3(1.,.86,.54)*(.28*pow(sun,9.)+.74*pow(sun,225.)+pow(sun,3800.));
+  sky=mix(vec3(1.,.862,.72),sky,smoothstep(-.04,.11,ray.y));
+  sky=mix(sky,vec3(.006,.21,.50),smoothstep(.61,.80,ray.y));
+  float sun=max(0.,dot(ray,normalize(vec3(-.56,.34,-.88))));
+  return pow(sky,vec3(2.2))+vec3(1.,.63,.28)*(.18*pow(sun,10.)+1.75*pow(sun,245.)+7.*pow(sun,5400.));
 }`
 
 export function atmosphere(scene, art, time) {
@@ -39,46 +39,63 @@ export function atmosphere(scene, art, time) {
     }),
   )
   sky.renderOrder = 10
+  sky.layers.enable(2)
   sky.frustumCulled = false
   scene.add(sky)
+  const mirror = new T.WebGLRenderTarget(1, 1)
   const ocean = new T.Mesh(
     new T.PlaneGeometry(1160, 1160).rotateX(-Math.PI / 2),
     new T.ShaderMaterial({
-      uniforms: { ...uniforms, ripples: { value: texture(art.meadow, true) } },
+      uniforms: {
+        ...uniforms,
+        ripples: { value: texture(art.tide, true) },
+        reflection: { value: mirror.texture },
+      },
       vertexShader: `
       varying vec3 p;
+      varying vec4 clip;
       void main(){
         p=position;
-        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+        clip=projectionMatrix*viewMatrix*vec4(p,1.);
+        gl_Position=clip;
       }`,
       fragmentShader: `
       varying vec3 p;
-      uniform sampler2D ripples;
+      varying vec4 clip;
+      uniform sampler2D ripples, reflection;
       ${skyColor}
       void main(){
-        vec2 uv=p.xz*vec2(.047,.19);
-        float a=texture2D(ripples,uv+time*.019).g;
-        float b=texture2D(ripples,uv*1.71-time*.022).r;
-        vec3 n=normalize(vec3((b-.47)*.36,1.,(a-.63)*.55));
+        // Two independently advected samples of a baked Blender ocean spectrum.
+        vec2 uv=p.xz/35.;
+        vec3 swell=texture2D(ripples,uv+time*vec2(.035,.012)).rgb-.5;
+        vec3 chop=texture2D(ripples,uv.yx*3.7-time*vec2(.041,.032)).rgb-.5;
+        vec2 slope=swell.xy*.76+chop.yx*.37;
+        vec3 n=normalize(vec3(slope.x,1.,slope.y));
         vec3 ray=normalize(p-cameraPosition);
         vec3 reflected=reflect(ray,n);
-        float glints=pow(max(0.,dot(reflected,normalize(vec3(-.5,.27,-.87)))),120.);
+        float glints=pow(max(0.,dot(reflected,normalize(vec3(-.56,.34,-.88)))),460.);
         float fresnel=pow(1.-max(.0,-dot(ray,n)),4.);
-        vec3 sea=mix(vec3(.02,.59,.67),vec3(.25,.88,.8),a*b);
-        vec3 col=mix(sea,skyColor(reflected),.17+.52*fresnel);
-        col+=glints*vec3(1.,.88,.61)+.66*smoothstep(.65,.83,a*b);
-        col=mix(col,vec3(.81,.919,.935),smoothstep(70.,310.,length(cameraPosition-p)));
+        vec3 sea=mix(vec3(.001,.142,.268),vec3(.027,.56,.60),.48+swell.b+chop.b*.46);
+        vec2 screen=clip.xy/clip.w*vec2(-.5,.5)+.5;
+        vec3 image=texture2D(reflection,screen+slope*.125).rgb;
+        vec3 col=mix(sea,image,.08+.54*fresnel);
+        col+=glints*vec3(4.,2.63,1.2);
+        col=mix(col,vec3(.68,.84,.86),smoothstep(75.,340.,length(cameraPosition-p)));
         gl_FragColor=vec4(col,1.);
       }`,
     }),
   )
   scene.add(ocean)
-  scene.fog = new T.FogExp2('#b8d9e6', 0.00445)
-  scene.add(new T.HemisphereLight(0xfff6ed, 0xa6b9c6, 1.94))
-  const sun = new T.DirectionalLight(0xffedcd, 2.06)
-  sun.position.set(-6, 9, -5)
+  scene.fog = new T.FogExp2('#d4e6ed', 0.0037)
+  const ambient = new T.HemisphereLight(0xd8e7ff, 0xd5b497, 1.85)
+  ambient.layers.enable(2)
+  scene.add(ambient)
+  const sun = new T.DirectionalLight(0xffe4b8, 3.28)
+  sun.position.set(-0.56, 0.34, -0.88).normalize()
+  sun.layers.enable(2)
   scene.add(sun)
   flock(scene, time)
+  return { mirror, sun: sun.position }
 }
 
 function flock(scene, time) {
@@ -134,5 +151,6 @@ function flock(scene, time) {
   })
   const birds = new T.Mesh(geometry, material)
   birds.frustumCulled = false
+  birds.layers.enable(2)
   scene.add(birds)
 }

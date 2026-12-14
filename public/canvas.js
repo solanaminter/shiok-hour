@@ -9,6 +9,22 @@ export function load(names) {
   return Promise.all(
     names.map((name) => {
       if (!pending.has(name)) {
+        if (name.endsWith('.bin')) {
+          const data = fetch(name)
+            .then((response) => {
+              if (!response.ok) throw new Error(name)
+              return response.arrayBuffer()
+            })
+            .then((buffer) => {
+              art[name] = buffer
+            })
+            .catch((error) => {
+              pending.delete(name)
+              throw error
+            })
+          pending.set(name, data)
+          return data
+        }
         const image = new Image()
         image.src = 'art/' + name + '.webp'
         pending.set(

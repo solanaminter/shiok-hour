@@ -80,10 +80,10 @@ export function shoal(scene, data, time) {
   }
   return (t) => {
     for (const { mesh, delay } of rays) {
-      const angle = (t - delay) * 0.075 - 0.91
+      const angle = (t - delay) * 0.075 - 0.62
       const x = 34 + 108 * Math.sin(angle)
-      const z = -56 + 91 * Math.cos(angle) - delay * 2
-      mesh.position.set(x, 19 + Math.sin(t * 0.49 + delay) * 2 - delay * 0.9, z)
+      const z = -70 + 91 * Math.cos(angle) - delay * 2
+      mesh.position.set(x, 27 + Math.sin(t * 0.49 + delay) * 2 - delay * 0.9, z)
       mesh.rotation.order = 'YXZ'
       mesh.rotation.set(
         0.08 * Math.cos(t * 0.49),

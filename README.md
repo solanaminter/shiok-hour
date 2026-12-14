@@ -28,4 +28,6 @@ Run `python3 -m http.server 8040 --directory public` from the repository, then o
 
 Named video demos are from Matthew Berman’s [OpenAI Is So Back](https://www.youtube.com/watch?v=TcFllBLc8F0). View counts are rounded snapshots from [Flowith’s X index](https://github.com/flowith-ai/awesome-gpt-6.3-astra) on 12–13 December 2026.
 
-Long Way Home uses Three.js r172 (MIT) and WebGL 2 for the cycling world, with an illustrated Canvas 2D fallback. The other scenes use Canvas 2D. GPT‑6.3 Astra helped brainstorm the interactions. The Gemini API generated the illustrations with Gemini 3.1 Flash Image and two instrumental tracks with Lyria 3 Clip. Chope Patrol adds synthesized Web Audio cues. Instrument Serif and DM Sans are bundled under the SIL Open Font License.
+Long Way Home uses Three.js r172 (MIT) and WebGL 2 for the cycling world. On software renderers such as SwiftShader, Start riding opens an illustrated Canvas 2D ride. Drag to steer or select **3D ride** on the cover to use the orbit camera. Browsers without WebGL 2 use the illustrated ride automatically.
+
+The other scenes use Canvas 2D with optional WebGL effects. GPT‑6.3 Astra helped brainstorm the interactions. The Gemini API generated the illustrations with Gemini 3.1 Flash Image and two instrumental tracks with Lyria 3 Clip. Chope Patrol adds synthesized Web Audio cues. Instrument Serif and DM Sans are bundled under the SIL Open Font License.

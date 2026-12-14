@@ -53,13 +53,20 @@ export function lens(renderer, scene, camera, rider, water, shadow) {
         }
         // A fine ink edge along silhouettes near the focal plane.
         float edge=0.;
+        vec3 ring=vec3(0.);
         for(int i=0;i<4;i++){
           vec2 stepUV=vec2(i<2?1.:-1.,mod(float(i),2.)*2.-1.)*texel*.84;
+          ring+=texture2D(frame,st+stepUV*.74).rgb;
           float other=texture2D(depth,st+stepUV).r;
           edge=max(edge,smoothstep(.00065,.0026,other-z));
         }
         float ink=edge*(1.-smoothstep(10.,22.,distanceToLens));
-        col=col/9.*(1.-ink*.25)+glow*.024;
+        // Subpixel glints on individual spokes and flyaway hair otherwise
+        // turn into single-pixel specks when the bike crosses the bright sea.
+        vec3 centre=col/9.;
+        float contrast=length(centre-ring*.25);
+        float filterWeight=smoothstep(.12,.54,contrast)*(1.-smoothstep(8.,14.,distanceToLens));
+        col=mix(centre,ring*.25,filterWeight*.36)*(1.-ink*.19)+glow*.024;
         col*=1.06-.57*dot(p,p);
         // Gentle highlight shoulder keeps detail in the sky and water.
         vec3 highlights=max(col-.62,0.);

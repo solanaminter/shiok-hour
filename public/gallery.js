@@ -5,12 +5,19 @@ import { art, load } from './canvas.js'
 // move past the rider while distant buildings stay anchored.
 export function gallery(container) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  if (reduced.matches) return
   let renderer
   try {
     renderer = new T.WebGLRenderer({ powerPreference: 'high-performance' })
   } catch {
     return
+  }
+  const gl = renderer.getContext()
+  const info = gl.getExtension('WEBGL_debug_renderer_info')
+  const software =
+    info && /swiftshader|llvmpipe|softpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+  if (software || reduced.matches) {
+    renderer.dispose()
+    return { software }
   }
   const surface = renderer.domElement
   surface.setAttribute('aria-hidden', 'true')

@@ -440,6 +440,15 @@ main:not(.active) > canvas {
     width: 50px;
   }
 }
+@media (max-width: 410px) {
+  .actions:has(#orbit:not([hidden])) {
+    gap: 8px;
+  }
+  .actions:has(#orbit:not([hidden])) #play,
+  #orbit {
+    padding: 0 12px;
+  }
+}
 @media (max-height: 580px) {
   main {
     --foot: 2vh;

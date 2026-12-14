@@ -22,23 +22,66 @@ function printPlate(photo) {
   return c
 }
 
-// Re-letter the sloping menu strip above the hanging birds in Chai Chee's stall.
-function chickenRice() {
+// Paint the lightboxes in plate space. Trace the large Chinese lettering
+// explicitly so the signs work offline even without CJK system fonts.
+function stallSigns() {
   const c = printPlate(art.hawker)
-  c.transform(1, 0.39, -0.16, 1, 409, 355)
-  const amber = c.createLinearGradient(0, 0, 124, 0)
-  amber.addColorStop(0, '#f8b562')
-  amber.addColorStop(0.4, '#ffcc80')
-  amber.addColorStop(1, '#ffc36d')
-  c.fillStyle = amber
-  c.fillRect(-3, -3, 131, 29)
-  c.font = 'bold 29px sans-serif'
-  c.scale(123 / c.measureText('CHICKEN RICE').width, 1)
-  c.strokeStyle = '#fff0c9'
-  c.lineWidth = 3
-  c.strokeText('CHICKEN RICE', 0, 22)
-  c.fillStyle = '#46425b'
-  c.fillText('CHICKEN RICE', 0, 22)
+  const bird = 'M14 1L12 4M14 7L16 9M7 17H17M10 4H19L18 11L16 10M10 4V13H20L19 20L16 19'
+  const glyphs = {
+    鸡: 'M1 5H7Q6 14 1 18M1 8L7 15' + bird,
+    鸭: 'M1 3H7V13H1ZM1 8H7M4 3V20' + bird,
+    饭: 'M4 1L1 8M3 5H8L6 9M4 9V19L8 15M19 1L11 4Q11 16 8 20M11 8H19Q17 16 12 20M12 8Q14 16 20 20',
+    天: 'M4 3H17M1 9H20M10 3Q11 15 1 20M11 9Q14 17 20 20',
+    云: 'M4 3H17M1 9H20M10 9L3 18L17 16M14 13L19 19',
+    吞: 'M4 3H17M1 7H20M10 3Q10 10 1 13M12 7Q15 11 20 12M5 13H16V20H5Z',
+    面: 'M1 2H20M10 2L8 7M2 7H19V19H2ZM7 7V19M14 7V19M7 11H14M7 15H14',
+  }
+  function strip(x, y, slope, width, height, label, base, glow, ink) {
+    c.setTransform(1, slope, slope > 0 ? -0.16 : 0.16, 1, x, y)
+    const light = c.createLinearGradient(0, 0, width, 0)
+    light.addColorStop(0, base)
+    light.addColorStop(0.54, glow)
+    light.addColorStop(1, base)
+    c.fillStyle = light
+    c.fillRect(0, 0, width, height)
+    c.lineJoin = c.lineCap = 'round'
+    if (glyphs[label[0]]) {
+      c.scale(width / (24 * label.length), height / 26)
+      c.translate(1, 2)
+      for (const letter of label) {
+        const strokes = new Path2D(glyphs[letter])
+        c.strokeStyle = glow
+        c.lineWidth = 3.2
+        c.stroke(strokes)
+        c.strokeStyle = ink
+        c.lineWidth = 1.9
+        c.stroke(strokes)
+        c.translate(24, 0)
+      }
+    } else {
+      c.font = 'bold 30px sans-serif'
+      c.translate(width / 2, height * 0.84)
+      c.scale((width - 6) / c.measureText(label).width, height / 32)
+      c.textAlign = 'center'
+      c.strokeStyle = glow
+      c.lineWidth = 3
+      c.strokeText(label, 0, 0)
+      c.fillStyle = ink
+      c.fillText(label, 0, 0)
+    }
+  }
+  strip(-24, -45, 0.555, 297, 111, '天天面', '#764221', '#94562c', '#202326')
+  strip(0, 73, 0.51, 257, 54, 'TIAN TIAN', '#8d522f', '#a26a40', '#562217')
+  strip(0, 143, 0.417, 248, 70, 'FISHBALL NOODLES', '#8d522f', '#a26a40', '#241a1b')
+  strip(452, 256, 0.5, 69, 70, '鸡饭', '#ffb356', '#ffda94', '#ba421c')
+  strip(408, 351, 0.39, 131, 32, 'CHICKEN RICE', '#f8b562', '#ffcc80', '#46425b')
+  strip(623, 355, 0.53, 91, 62, '云吞面', '#ebcf9e', '#ffefcc', '#b7582f')
+  strip(618, 425, 0.44, 85, 33, 'WANTON MEE', '#ecd3a4', '#fff0d3', '#694131')
+  strip(1641, 412, -0.48, 64, 44, 'SATAY', '#efca84', '#fff3bc', '#a33918')
+  strip(1648, 455, -0.43, 64, 23, 'GRILL', '#efca84', '#fff3bc', '#644131')
+  strip(1817, 259, -0.56, 151, 87, '鸭饭', '#ffb452', '#ffda91', '#ae3316')
+  strip(1829, 339, -0.46, 146, 40, 'AH BOON', '#ffbf65', '#ffdd96', '#b03818')
+  strip(1825, 379, -0.4, 163, 33, 'ROAST DUCK RICE', '#ffbf65', '#ffdd96', '#48333a')
   return c.canvas
 }
 
@@ -61,6 +104,51 @@ function starField() {
   return c.canvas
 }
 
+// Focus in picture heights, silhouettes traced in the original 2304×1286
+// plate coordinates. Push the near plane past the lens independently.
+const openings = {
+  2: {
+    x: 0,
+    y: -0.085,
+    depth: 0.45,
+    // Retain the diners and railing in silhouette against Marina Bay.
+    path: new Path2D(`
+      M934 434 L1378 434 1378 712 Q1366 692 1359 701 Q1355 688 1343 689
+      Q1345 669 1334 669 Q1323 669 1326 686 L1318 692 Q1304 689 1303 702
+      L1299 717 1291 717 Q1278 692 1260 699 Q1245 690 1232 695
+      Q1214 679 1213 705 Q1200 709 1196 729 L1112 729 Q1107 713 1092 710
+      Q1092 683 1070 690 L1062 699 Q1048 691 1041 705
+      Q1020 693 1000 709 L995 707 Q983 687 973 698
+      Q957 688 949 707 L935 697 Z
+    `),
+  },
+  3: {
+    x: 0.092,
+    y: -0.122,
+    depth: 0.86,
+    path: new Path2D(`
+      M1229 392 L1314 390 1314 396 1307 396 1318 610 1296 610 1290 618
+      1290 628 1286 628 1286 620 1268 620 1267 598 1256 594 1247 598
+      1247 622 1240 622 1230 613 Z
+    `),
+  },
+}
+
+// Both apertures fit in the same 512 pixel crop. Pack them into separate
+// channels, keeping the mask fixed to the photographed edges during parallax.
+function passageMask() {
+  const c = document.createElement('canvas').getContext('2d')
+  c.canvas.width = c.canvas.height = 512
+  c.fillRect(0, 0, 512, 512)
+  c.translate(-896, -350)
+  c.globalCompositeOperation = 'lighter'
+  c.fillStyle = '#f00'
+  c.fill(openings[2].path)
+  c.fillStyle = '#0f0'
+  c.fill(openings[3].path)
+  return new T.CanvasTexture(c.canvas)
+}
+
 // A continuous travelling matte. Both photographs move through the same lens
 // at a fixed zoom ratio. Coordinates are in picture heights, with +y down.
 const diveShader = /* glsl */ `
@@ -69,6 +157,8 @@ const diveShader = /* glsl */ `
   uniform float aspect, film, phase, scale, ratio, clock, rush;
   uniform int scene, nextScene;
   uniform vec2 tilt;
+  uniform sampler2D apertures;
+  uniform float approach;
 
   mat2 turn(float angle) {
     float s = sin(angle), c = cos(angle);
@@ -92,8 +182,8 @@ const diveShader = /* glsl */ `
   // Focus follows the distant end of the aisle and then the slot between
   // towers. Pin each optical axis before bringing in the next shot.
   vec2 target(int id) {
-    if (id==2) return vec2(0.,-.085);
-    if (id==3) return vec2(.092,-.122);
+    if (id==2) return vec2(${openings[2].x},${openings[2].y});
+    if (id==3) return vec2(${openings[3].x},${openings[3].y});
     if (id==4) return vec2(.033,.044);
     return vec2(0.);
   }
@@ -150,10 +240,12 @@ const diveShader = /* glsl */ `
       float lights = smoothstep(.45,.99,color.r);
       color += lights*.11*sin(2.8*clock+noise(p*140.)*9.);
     }
-    // Distance inside the opening under the SkyPark, in the original plate.
-    // The inner edge of the right tower slopes away from the middle tower.
-    float gap = min(min(p.x-.060, .120+.052*(p.y+.19)-p.x),
-                    min(p.y+.194, -.042-p.y));
+    float gap = 0.;
+    if (id==scene && (id==2 || id==3)) {
+      vec2 crop = (p*1286. + vec2(256.,293.)) / 512.;
+      vec4 mask = texture2D(apertures,vec2(crop.x,1.-crop.y));
+      gap = id==2 ? mask.r : mask.g;
+    }
     return vec4(color,gap);
   }
 
@@ -163,11 +255,14 @@ const diveShader = /* glsl */ `
     vec2 axis = target(scene)*(1.-smoothstep(0.,.63,phase));
     vec2 p = q * (1.+edge*(.024+.023*rush)) / scale;
     vec2 incoming = (p-axis)*ratio;
-    vec4 foreground = expose(front,scene,p,phase,edge);
+    vec4 foreground = expose(front,scene,p*approach,phase,edge);
     vec3 a = foreground.rgb;
 
     if (phase>.22) {
-      if (scene==3) incoming /= mix(.46,1.,smoothstep(.49,.93,phase));
+      bool passage = scene==2 || scene==3;
+      // Travel more slowly on the other side of the opening, arriving at
+      // the normal plate scale exactly when the textures exchange places.
+      if (passage) incoming *= pow(ratio,.72*(phase-1.));
       vec3 b = expose(back,nextScene,incoming,phase-1.,edge).rgb;
       // Let the next view first appear as a reflection. Carry the rippled
       // transition out past the edges before exchanging the two textures.
@@ -175,23 +270,22 @@ const diveShader = /* glsl */ `
       float rim = length(r);
       float ripple = noise(9.*incoming+clock*.18) - .5;
       float opening = rim + .08*ripple + .085*(a.r-.5);
-      if (scene==2 || scene==3) opening += .1*(1.-a.r);
       float reveal = smoothstep(.24,.54,phase);
       float spread = smoothstep(.43,1.,phase);
       float feather = 1.-smoothstep(.05+.29*spread,.48+.13*spread,opening);
       float matte = reveal*mix(feather,1.,smoothstep(.74,.99,phase));
-      // Keep all four photograph edges in the penumbra.
-      matte *= mix(1.-smoothstep(.36,.49,max(abs(r.x),abs(r.y))),1.,smoothstep(.8,1.,phase));
-      if (scene==3) {
-        float exitGap = smoothstep(.67,.96,phase);
-        float penumbra = .002+.09*exitGap;
-        float slot = smoothstep(-penumbra,penumbra,foreground.a+.065*exitGap);
-        matte *= mix(slot,1.,exitGap);
+      // A rolling, elliptical edge follows the crema all the way round.
+      float border = scene==1 ? rim+.04*ripple : max(abs(r.x),abs(r.y));
+      matte *= mix(1.-smoothstep(.32,.49,border),1.,smoothstep(.8,1.,phase));
+      if (passage) {
+        float light = phase - .095*rim + .025*ripple;
+        reveal = smoothstep(.33,.55,light);
+        matte = reveal*foreground.a;
       }
       a = mix(a,b,matte);
       float bloom = matte*(1.-matte);
       a += bloom * vec3(.48,.26,.12);
-      if (scene==2 || scene==3) {
+      if (passage) {
         float flare = exp(-abs(incoming.y)*24.) * exp(-abs(incoming.x)*1.6);
         a += vec3(.39,.24,.12)*flare*sin(3.14159*reveal);
         a += vec3(.65,.45,.32)*bloom;
@@ -224,6 +318,8 @@ function createLens(photos) {
     rush: { value: 0 },
     phase: { value: 0 },
     tilt: { value: new T.Vector2() },
+    apertures: { value: passageMask() },
+    approach: { value: 1 },
   }
   const material = new T.ShaderMaterial({
     uniforms,
@@ -243,7 +339,7 @@ function createLens(photos) {
     failed = true
   }
   return {
-    draw({ c, w, h, t }, { index, next, phase, rush, dx, dy, zoom }) {
+    draw({ c, w, h, t }, { index, next, phase, rush, dx, dy, zoom, approach }) {
       if (failed || renderer.getContext().isContextLost()) return false
       const density = Math.min(c.canvas.width / w, Math.sqrt(1600000 / (w * h)))
       const width = Math.round(w * density)
@@ -257,6 +353,7 @@ function createLens(photos) {
       uniforms.clock.value = t
       uniforms.phase.value = phase
       uniforms.scale.value = zoom
+      uniforms.approach.value = approach
       uniforms.rush.value = rush
       uniforms.tilt.value.set(dx, dy)
       renderer.render(quad, camera)
@@ -266,6 +363,7 @@ function createLens(photos) {
     },
     close() {
       textures.forEach((texture) => texture.dispose())
+      uniforms.apertures.value.dispose()
       material.dispose()
       quad.geometry.dispose()
       renderer.dispose()
@@ -276,28 +374,51 @@ function createLens(photos) {
 
 // The same log camera on machines without WebGL, using an offscreen alpha matte.
 function opticalPrint({ c, w, h, t }, state, photos, buffer) {
-  const { index, next, phase, zoom, dx, dy } = state
+  const { index, next, phase, zoom, dx, dy, approach } = state
   const width = (h * zoom * photos[index].width) / photos[index].height
-  const bay = index === 3
+  const opening = openings[index]
   const travel = T.MathUtils.smoothstep(phase, 0, 0.63)
   const centerX = w / 2 + dx * h
   const centerY = h / 2 + dy * h
   const roll = 0.014 * Math.sin(t)
-  function print(ctx, id, scale, age) {
-    ctx.save()
+  function align(ctx) {
     ctx.translate(centerX, centerY)
     ctx.rotate(roll)
-    if (bay) {
-      const offset = h * zoom * (id === 3 ? -travel : 1 - travel)
-      ctx.translate(0.092 * offset, -0.122 * offset)
+    if (opening) {
+      const offset = h * zoom * (1 - travel)
+      ctx.translate(opening.x * offset, opening.y * offset)
     }
+  }
+  function print(ctx, id, scale, age) {
+    ctx.save()
+    align(ctx)
     ctx.scale(scale, scale)
+    if (opening && id === index) ctx.translate(-opening.x * h * zoom, -opening.y * h * zoom)
     if (id === 1 || id === 5) ctx.rotate(age * 0.42)
     ctx.drawImage(photos[id], -width / 2, (-h * zoom) / 2, width, h * zoom)
     ctx.restore()
   }
-  print(c, index, 1, phase)
+  print(c, index, 1 / approach, phase)
   if (phase < 0.25) return
+  if (opening) {
+    const size = (h * zoom) / (approach * photos[index].height)
+    const viewTransform = c.getTransform()
+    c.save()
+    align(c)
+    c.scale(size, size)
+    c.translate(
+      -photos[index].width / 2 - opening.x * photos[index].height,
+      -(0.5 + opening.y) * photos[index].height,
+    )
+    c.clip(opening.path)
+    c.setTransform(viewTransform)
+    c.globalAlpha = T.MathUtils.smoothstep(phase, 0.32, 0.61)
+    // Keep the far plate large enough to cover the visible aperture.
+    const cover = Math.min(0.31 / approach, 1 / magnification ** phase)
+    print(c, next, cover, phase - 1)
+    c.restore()
+    return
+  }
   if (buffer.width !== c.canvas.width || buffer.height !== c.canvas.height) {
     buffer.width = c.canvas.width
     buffer.height = c.canvas.height
@@ -306,27 +427,9 @@ function opticalPrint({ c, w, h, t }, state, photos, buffer) {
   layer.save()
   layer.setTransform(c.getTransform())
   layer.clearRect(0, 0, w, h)
-  const scale = bay ? mix(0.46, 1, T.MathUtils.smoothstep(phase, 0.49, 0.93)) : 1
-  print(layer, next, scale / magnification, phase - 1)
-  const radius = (h * zoom * scale) / magnification
-  if (bay) {
-    layer.translate(centerX, centerY)
-    layer.rotate(roll)
-    layer.translate(0.092 * h * zoom * (1 - travel), -0.122 * h * zoom * (1 - travel))
-    layer.save()
-    layer.scale(h * zoom, h * zoom)
-    layer.globalCompositeOperation = 'destination-out'
-    layer.globalAlpha = 1 - T.MathUtils.smoothstep(phase, 0.65, 0.97)
-    layer.beginPath()
-    layer.rect(-1, -1, 2, 2)
-    layer.moveTo(-0.032, -0.072)
-    layer.lineTo(0.028, -0.072)
-    layer.lineTo(0.036, 0.08)
-    layer.lineTo(-0.032, 0.08)
-    layer.closePath()
-    layer.fill('evenodd')
-    layer.restore()
-  } else layer.translate(w / 2, h / 2)
+  print(layer, next, 1 / magnification, phase - 1)
+  const radius = (h * zoom) / magnification
+  align(layer)
   layer.scale(width / (h * zoom), 1)
   // Fade the mask out as the new image fills the viewport.
   layer.globalAlpha = 1 - T.MathUtils.smoothstep(phase, 0.88, 1)
@@ -344,7 +447,7 @@ function opticalPrint({ c, w, h, t }, state, photos, buffer) {
 }
 
 export function kopi() {
-  const photos = [art.kopi, art.crema, chickenRice(), art.city, art.strait, starField()]
+  const photos = [art.kopi, art.crema, stallSigns(), art.city, art.strait, starField()]
   const buffer = document.createElement('canvas')
   let camera
   try {
@@ -371,7 +474,9 @@ export function kopi() {
       const pitch = [262, 330, 392, 494, 587, 784][index]
       view.tone?.(pitch, pitch * 0.99, 0.64)
     }
-    Object.assign(state, { index, next, phase, zoom })
+    const depth = openings[index]?.depth ?? 0
+    const approach = 1 - depth * T.MathUtils.smoothstep(phase, 0.56, 0.98)
+    Object.assign(state, { index, next, phase, zoom, approach })
     if (!camera?.draw(view, state)) opticalPrint(view, state, photos, buffer)
 
     // Lens-side dust catches sunlight, then becomes a field of near stars.
@@ -417,7 +522,7 @@ function fractureMap(c) {
     for (let col = 0; col < 16; col++) {
       const x = 268 + col * 18 + random(-7, 7)
       const y = 246 + row * 18 + random(-6, 6)
-      if (c.isPointInPath(sundae, x, y)) cells.push({ x, y, row })
+      if (c.isPointInPath(sundae, x, y)) cells.push({ x, y, row, depth: random(16, 37) })
     }
   }
   for (const cell of cells) {
@@ -434,23 +539,30 @@ function fractureMap(c) {
   return cells
 }
 
-// Trace two continuous ridges over the surviving clumps. The far wall slopes
-// more gently into a scoop, so even a deep central hit exposes ice down to
-// the syrup instead of cutting a hole through the serving.
+// Round off the join where two neighbouring clumps meet.
+function joinIce(a, b) {
+  const overlap = Math.max(0, 12 - Math.abs(a - b))
+  return Math.min(a, b) - (overlap * overlap) / 48
+}
+
+// The two profiles converge on a clump's edge. Where a whole section has
+// broken away, leave the syrup visible between the surviving scoops.
 function scoop(cells) {
   const live = cells.filter((cell) => !cell.gone)
   const front = new Path2D()
   const back = new Path2D()
-  for (let x = 250; x <= 560; x += 0.5) {
+  const profile = []
+  for (let x = 250; x <= 560; x++) {
     let lip = 540
-    let wall = 457 + (x - 400) ** 2 / 355
+    let wall = 540
     for (const cell of live) {
       const dx = x - cell.x
-      lip = Math.min(lip, cell.y - 12 + (dx * dx) / 21)
-      wall = Math.min(wall, cell.y - 22 + (dx * dx) / 112)
+      lip = joinIce(lip, cell.y - 8 + (dx * dx) / 28)
+      wall = joinIce(wall, cell.y - cell.depth + (dx * dx) / 54)
     }
+    profile.push({ x, lip, wall })
     // A stable, multi-scale crumb edge stays in place between blows.
-    const rough = 1.1 * Math.sin(0.59 * x) + 0.8 * Math.sin(1.37 * x) + Math.sin(4.35 * x)
+    const rough = 0.85 * Math.sin(0.59 * x) + 0.6 * Math.sin(1.37 * x) + 0.4 * Math.sin(4.35 * x)
     front.lineTo(x, lip + rough)
     back.lineTo(x, wall - rough)
   }
@@ -459,20 +571,30 @@ function scoop(cells) {
     ridge.lineTo(250, 540)
     ridge.closePath()
   }
-  return { front, back }
+  return { front, back, profile }
 }
 
-// Combine syrup with a finer layer of crystals. Mirror the smaller tiles
-// at their edges so there is no seam even in the widest exposed areas.
+// Carry the rose, pandan and palm sugar bands all the way down to the bowl.
+// Mirror a clean strip of the serving behind finer, translucent granita.
 function crushedIce(tile) {
   const c = tile.cloneNode().getContext('2d')
   c.scale(3, 3)
   c.translate(-250, -230)
+  const unit = art.ice.width / 800
+  for (let i = 0; i < 3; i++) {
+    c.save()
+    c.translate(404, 273 + 105 * i)
+    c.scale(1, i === 1 ? -1 : 1)
+    c.drawImage(art.ice, 321 * unit, 365 * unit, 155 * unit, 84 * unit, -160, -52.5, 320, 105)
+    c.restore()
+  }
+  c.globalAlpha = 0.22
   c.drawImage(art.granita, 225, 218, 356, 313)
   c.save()
   c.translate(405, 373)
   c.rotate(-0.14)
-  c.globalAlpha = 0.44
+  c.globalAlpha = 0.75
+  c.globalCompositeOperation = 'overlay'
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 3; j++) {
       c.save()
@@ -483,35 +605,46 @@ function crushedIce(tile) {
     }
   }
   c.restore()
-  c.globalAlpha = 0.44
-  c.globalCompositeOperation = 'soft-light'
-  c.drawImage(art.ice, 0, 0, 800, 800)
   c.globalAlpha = 1
-  c.globalCompositeOperation = 'source-over'
-  const shade = c.createLinearGradient(295, 345, 503, 389)
-  shade.addColorStop(0, '#ffcf8152')
-  shade.addColorStop(0.44, '#52112218')
-  shade.addColorStop(1, '#321f244f')
-  c.fillStyle = shade
-  c.fillRect(250, 230, 310, 286)
-  for (let i = 0; i < 5100; i++) {
+  for (let i = 0; i < 1900; i++) {
     const x = random(270, 534)
     const y = random(241, 508)
-    const r = random(0.24, 1.35)
-    oval(c, x, y, r, r * 0.77, i % 4 ? '#fffde97d' : '#5f3b3545', i)
+    const r = random(0.18, 0.92)
+    oval(c, x, y, r, r * 0.77, '#fffde99d', i)
   }
-  const syrup = c.createLinearGradient(0, 444, 0, 505)
+  const syrup = c.createLinearGradient(0, 473, 0, 505)
   syrup.addColorStop(0, '#8d182000')
-  syrup.addColorStop(1, '#660a22a3')
+  syrup.addColorStop(1, '#660a22b3')
   c.fillStyle = syrup
   c.fillRect(250, 444, 310, 72)
   return c.canvas
 }
 
+// Shade normal to the cut. The left-facing facets catch the open-air
+// light, while the ice recedes into a cool hollow behind the front lip.
+function shadeScoop(c, profile) {
+  for (let i = 0; i < profile.length - 1; i++) {
+    const { x, wall, lip } = profile[i]
+    if (wall > 516) continue
+    const left = profile[Math.max(0, i - 5)].wall
+    const right = profile[Math.min(profile.length - 1, i + 5)].wall
+    const light = clamp(0.52 + (left - right) / 26)
+    const end = Math.min(wall + 64, lip + 6)
+    const shade = c.createLinearGradient(0, wall, 0, end)
+    shade.addColorStop(0, '#fffbd799')
+    shade.addColorStop(0.2, 'rgba(255,244,202,' + light * 0.42 + ')')
+    shade.addColorStop(0.57, 'rgba(58,9,33,' + (0.46 - light * 0.44) + ')')
+    shade.addColorStop(0.85, '#55183358')
+    shade.addColorStop(1, '#66122910')
+    c.fillStyle = shade
+    c.fillRect(x, 230, 1, 286)
+  }
+}
+
 // Bake only after a hit. Light grazes the far rim and falls away behind
 // the nearer lip, where the untouched syrup and toppings cast a soft shadow.
 function redrawIce(c, shell, core, cells) {
-  const { front, back } = scoop(cells)
+  const { front, back, profile } = scoop(cells)
   shell.save()
   shell.clearRect(0, 0, shell.canvas.width, shell.canvas.height)
   shell.scale(3, 3)
@@ -531,14 +664,15 @@ function redrawIce(c, shell, core, cells) {
   c.clip(sundae)
   c.clip(back)
   c.drawImage(core, 250, 230, 310, 286)
+  shadeScoop(c, profile)
   c.lineJoin = 'round'
-  c.strokeStyle = '#fff7c869'
-  c.lineWidth = 1.8
+  c.strokeStyle = '#fff8da7d'
+  c.lineWidth = 1.1
   c.stroke(back)
-  c.shadowColor = '#301327e0'
-  c.shadowBlur = 35
-  c.shadowOffsetX = 10
-  c.shadowOffsetY = 18
+  c.shadowColor = '#350c22b8'
+  c.shadowBlur = 25
+  c.shadowOffsetX = 8
+  c.shadowOffsetY = -11
   c.drawImage(shell.canvas, 250, 230, 310, 286)
   c.restore()
 }
@@ -615,6 +749,49 @@ function flakes() {
   return atlas
 }
 
+// Individual red beans, sweetcorn and attap chee sampled from the bowl.
+// Bake a short focus stack so near-lens blur costs one sprite per frame.
+function toppings() {
+  const atlas = document.createElement('canvas')
+  const samples = [
+    [394, 286, 7.4, 12, 0.15],
+    [411, 299, 11, 5.4, 0.23],
+    [374, 469, 9, 5.7, 0.13],
+    [294, 475.5, 9.4, 4.5, -0.25],
+    [393, 309, 7.8, 8.5, 0.43],
+    [417, 285, 7.6, 8.1, 0.24],
+    [425, 482, 13, 10.5, -0.43],
+  ]
+  atlas.width = 112 * samples.length
+  atlas.height = 112 * 6
+  const c = atlas.getContext('2d')
+  samples.forEach(([x, y, rx, ry, angle], i) => {
+    c.save()
+    c.translate(112 * i + 56, 56)
+    c.scale(3, 3)
+    c.beginPath()
+    c.ellipse(0, 0, rx, ry, angle, 0, tau)
+    c.clip()
+    c.drawImage(art.ice, -x, -y, 800, 800)
+    const glaze = c.createRadialGradient(-2, -2, 2, 0, 0, Math.max(rx, ry))
+    glaze.addColorStop(0, '#fff7d609')
+    glaze.addColorStop(1, '#33091c66')
+    c.fillStyle = glaze
+    c.fill()
+    if (i < 4) {
+      c.rotate(angle)
+      oval(c, -rx * 0.4, -ry * 0.54, 1.46, 0.42, '#fff4ded6', -0.31)
+      oval(c, -rx * 0.4 + 1.92, -ry * 0.54 - 0.45, 0.38, 0.3, '#fff9db')
+    }
+    c.restore()
+  })
+  for (let i = 1; i < 6; i++) {
+    c.filter = 'blur(' + i * 1.55 + 'px)'
+    c.drawImage(atlas, 0, 0, atlas.width, 112, 0, 112 * i, atlas.width, 112)
+  }
+  return atlas
+}
+
 function chip(cell, x, y, final, small = false) {
   const force = final ? 1.34 : 1
   const velocity = new T.Vector3(
@@ -622,9 +799,11 @@ function chip(cell, x, y, final, small = false) {
     random(-545, -155) + clamp((cell.y - y) * 3, -90, 150),
     random(18, 410),
   ).multiplyScalar(force)
-  let topping = null
-  if (!small && (cell.y < 300 || cell.y > 460) && Math.random() < 0.64) {
-    topping = cell.y < 300 && Math.random() < 0.5 ? 'corn' : 'bean'
+  let topping = -1
+  if (!small && (cell.y < 300 || cell.y > 460) && Math.random() < 0.48) {
+    if (cell.y > 460 && cell.x > 420) topping = 6
+    else if (cell.y < 300 && Math.random() < 0.5) topping = Math.floor(random(4, 6))
+    else topping = Math.floor(random(0, 4))
   }
   const flavor = cell.x < 376 ? 0 : cell.x < 425 ? 1 : cell.x < 451 ? 2 : 3
   return {
@@ -635,14 +814,38 @@ function chip(cell, x, y, final, small = false) {
     age: 0,
     bounces: 0,
     topping,
-    radius: topping ? 8 : small ? random(2.5, 5.5) : random(6, 13),
+    radius: topping >= 0 ? random(6, 9) : small ? random(2.5, 5.5) : random(6, 13),
     sprite: flavor + Math.floor(random(0, 5)) * 4,
   }
 }
 
 const focalLength = 660
+
+// Send a few beans on short arcs to the wet table on either side of the
+// foot of the bowl. Keep the impact positions in world space on rotation.
+function spillBean(s, index) {
+  const [x, z, angle] = [
+    [274, 22, 1.27],
+    [532, 38, -0.53],
+    [351, 65, 0.08],
+    [486, 51, 0.59],
+  ][index]
+  const flight = random(0.52, 0.68)
+  const target = 400 + (x - 400 + random(-12, 12)) * (1 - z / focalLength)
+  s.velocity.set(
+    (target - s.position.x) / flight,
+    (572 - s.position.y) / flight - 585 * flight,
+    z / flight,
+  )
+  s.topping = index
+  s.radius = random(6.7, 8.6)
+  s.restAngle = angle
+  s.sticky = true
+}
+
 function updatePiece(s, dt) {
   s.age += dt
+  if (s.sticky && s.bounces >= 2) return
   s.angle += dt * s.spin
   s.velocity.y += 1170 * dt
   s.position.addScaledVector(s.velocity, dt)
@@ -654,34 +857,66 @@ function updatePiece(s, dt) {
     s.velocity.x *= 0.61
     s.velocity.z *= 0.55
     s.spin *= 0.63
+    if (s.sticky && s.bounces === 1) {
+      const turn = s.angle - s.restAngle
+      const offset = 0.5 * Math.atan2(Math.sin(2 * turn), Math.cos(2 * turn))
+      s.impact = { ...s.position, time: s.age, offset }
+      s.velocity.multiplyScalar(0.27)
+    }
   }
 }
 
-// These sprites use details from the actual serving so the coffee-coloured
-// beans and kernels retain their individual highlights as they tumble.
-function drawTopping(c, s) {
-  const bean = s.topping === 'bean'
-  const u = bean ? 394 : 393
-  const v = bean ? 286 : 309
-  c.rotate(s.angle)
-  c.scale(0.86 + 0.22 * Math.cos(s.angle * 0.83), 0.85)
+function syrupSplash(c, s) {
+  const { x, y, z, time } = s.impact
+  const zoom = focalLength / (focalLength - z)
+  const spread = zoom * s.radius * mix(0.45, 1, T.MathUtils.smoothstep(s.age - time, 0, 0.14))
+  c.save()
+  c.translate(400 + (x - 400) * zoom, 400 + (y + s.radius * 0.76 - 400) * zoom)
+  c.scale(spread, spread * 0.32)
+  c.rotate(s.topping * 1.9)
+  c.save()
   c.beginPath()
-  c.ellipse(0, 0, bean ? 7.4 : 7.8, bean ? 12 : 8.5, 0.15, 0, tau)
+  c.moveTo(2.5, 0)
+  c.bezierCurveTo(2.3, 1.35, 1.5, 1.15, 0.9, 1.64)
+  c.bezierCurveTo(-0.5, 2.33, -2.24, 1.5, -2.66, 0.3)
+  c.bezierCurveTo(-2.97, -0.96, -1.1, -1.68, -0.1, -1.3)
+  c.bezierCurveTo(0.76, -1.18, 2.65, -1.55, 2.5, 0)
   c.clip()
-  c.drawImage(art.ice, -u, -v, 800, 800)
-  c.fillStyle = 'rgba(255,243,200,' + (0.075 + 0.075 * Math.sin(s.angle)) + ')'
-  c.fill()
+  c.globalAlpha = 0.82
+  const unit = art.empty.width / 800
+  c.drawImage(art.empty, 374 * unit, 488 * unit, 58 * unit, 17 * unit, -3, -2, 6, 4)
+  const glaze = c.createRadialGradient(0, 0, 0.4, 0, 0, 2.6)
+  glaze.addColorStop(0, '#310412ef')
+  glaze.addColorStop(0.76, '#8c05255e')
+  glaze.addColorStop(1, '#62061fbf')
+  c.fillStyle = glaze
+  c.fillRect(-3, -2, 6, 4)
+  c.restore()
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4
+    const r = 2.7 + Math.sin(i * 12.1 + s.topping) * 1.1
+    const dx = Math.cos(a) * r
+    const dy = Math.sin(a) * r
+    oval(c, dx, dy, 0.48 - i * 0.05, 0.21, '#a61032af', a)
+    oval(c, dx, dy - 0.09, 0.09, 0.06, '#fff3cfbb')
+  }
+  c.restore()
 }
 
-function drawChip(c, s, atlas) {
+function drawChip(c, s, atlas, food) {
   const { x, y, z } = s.position
   const zoom = focalLength / (focalLength - z)
   c.save()
   c.translate(400 + (x - 400) * zoom, 400 + (y - 400) * zoom)
   c.scale(zoom, zoom)
-  c.globalAlpha = clamp((1.95 - s.age) * 2) * clamp((540 - z) / 145)
-  if (s.topping) {
-    drawTopping(c, s)
+  c.globalAlpha = s.sticky ? 1 : clamp((1.95 - s.age) * 2) * clamp((540 - z) / 145)
+  if (s.topping >= 0) {
+    const blur = Math.round(5 * T.MathUtils.smoothstep(z, 100, 480))
+    const r = (s.radius * 56) / 24
+    const settle = s.impact ? T.MathUtils.smoothstep(s.age - s.impact.time, 0, 0.14) : 0
+    c.rotate(s.impact ? s.restAngle + s.impact.offset * (1 - settle) : s.angle)
+    c.scale(mix(0.86 + 0.22 * Math.cos(s.angle * 0.83), 1, settle), 0.85)
+    c.drawImage(food, 112 * s.topping, 112 * blur, 112, 112, -r, -r, 2 * r, 2 * r)
   } else {
     const r = s.radius
     c.rotate(s.angle)
@@ -700,7 +935,8 @@ function contactShadow(c, piece) {
   c.save()
   c.translate(400 + (x - 400 + height * 0.18) * zoom, 400 + (172 + piece.radius * 0.65) * zoom)
   c.scale(zoom, zoom * (0.36 + 0.002 * height))
-  c.globalAlpha = clamp((1.95 - piece.age) * 2) * (1 - height / 90) ** 2
+  const opacity = piece.sticky ? 1 : clamp((1.95 - piece.age) * 2)
+  c.globalAlpha = opacity * (1 - height / 90) ** 2
   const shade = c.createRadialGradient(0, 0, 0, 0, 0, radius)
   shade.addColorStop(0, '#180e0ab0')
   shade.addColorStop(0.45, '#140c0a63')
@@ -762,10 +998,10 @@ function portraitEdges() {
   c.filter = 'blur(22px)'
   c.drawImage(art.empty, 0, 0, 800, 800)
   c.restore()
-  const fade = c.createLinearGradient(0, 105, 0, 240)
+  const fade = c.createLinearGradient(0, 99, 0, 235)
   fade.addColorStop(0, '#0000')
   fade.addColorStop(0.42, '#000')
-  fade.addColorStop(0.64, '#000')
+  fade.addColorStop(0.71, '#000')
   fade.addColorStop(1, '#0000')
   c.globalCompositeOperation = 'destination-in'
   c.fillStyle = fade
@@ -794,6 +1030,10 @@ function portraitEdges() {
   depth.addColorStop(0.19, '#0006')
   depth.addColorStop(0.5, '#0005')
   depth.addColorStop(1, '#0002')
+  // Restrict destination-in to the laminate so it keeps the rafter blend.
+  c.beginPath()
+  c.rect(0, 572, 800, 228)
+  c.clip()
   c.globalCompositeOperation = 'destination-in'
   c.fillStyle = depth
   c.fillRect(0, 572, 800, 228)
@@ -841,10 +1081,12 @@ export function ice() {
   const layer = tile.getContext('2d')
   const shell = tile.cloneNode().getContext('2d')
   const atlas = flakes()
+  const food = toppings()
   const core = crushedIce(tile)
   let edges
   let cells = fractureMap(layer)
   let hits = 0
+  let spilled = 0
   let last
   let elapsed = 8
   let reset = 1
@@ -868,6 +1110,7 @@ export function ice() {
     const swiping = held && (!last || Math.hypot(px - last.x, py - last.y) > 34)
     if (finished && pressed) {
       hits = 0
+      spilled = 0
       last = { x: px, y: py }
       reset = 0
       elapsed = 8
@@ -879,7 +1122,9 @@ export function ice() {
       hits++
       const broken = fracture(cells, px, py, hits)
       for (const cell of broken) {
-        pieces.push(chip(cell, px, py, hits === 8), chip(cell, px, py, hits === 8, true))
+        const piece = chip(cell, px, py, hits === 8)
+        if (spilled < (hits === 8 ? 4 : hits - 5)) spillBean(piece, spilled++)
+        pieces.push(piece, chip(cell, px, py, hits === 8, true))
       }
       if (hits < 8) redrawIce(layer, shell, core, cells)
       const epicentre = broken[Math.floor(broken.length / 2)]
@@ -916,14 +1161,15 @@ export function ice() {
     for (let i = pieces.length - 1; i >= 0; i--) {
       const s = pieces[i]
       updatePiece(s, step)
-      if (s.position.z >= 540 || s.age >= 1.95 || s.position.y > 846) pieces.splice(i, 1)
+      if (!s.sticky && (s.position.z >= 540 || s.age >= 1.95 || s.position.y > 846)) pieces.splice(i, 1)
     }
+    for (const s of pieces) if (s.impact) syrupSplash(c, s)
     for (const s of pieces) contactShadow(c, s)
     pieces.sort((a, b) => a.position.z - b.position.z)
     for (const s of pieces) {
-      drawChip(c, s, atlas)
+      drawChip(c, s, atlas, food)
       const shine = Math.sin(s.angle)
-      if (!s.topping && shine > 0.967 && s.position.z < 390 && s.age < 1.5) {
+      if (s.topping < 0 && shine > 0.967 && s.position.z < 390 && s.age < 1.5) {
         const z = focalLength / (focalLength - s.position.z)
         glint(
           c,

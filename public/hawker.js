@@ -1504,10 +1504,11 @@ function focusStack(atlas, size) {
 // Alternate shards, compact nuggets and loose sprays of crystals.
 // Each column carries its own silhouette through the focus stack.
 const flakeVariants = 8
+const flakeShadowRow = 6
 function flakes() {
   const atlas = document.createElement('canvas')
   atlas.width = 96 * 4 * flakeVariants
-  atlas.height = 96 * 6
+  atlas.height = 96 * (flakeShadowRow + 1)
   const c = atlas.getContext('2d')
   const syrup = [
     [347, 386],
@@ -1543,7 +1544,7 @@ function flakes() {
     // A darker underside shows between the crystals as a clump turns.
     c.save()
     c.translate(2, 4)
-    c.fillStyle = '#764b608c'
+    c.fillStyle = '#67466865'
     c.fill(flake)
     c.restore()
     c.shadowColor = '#f9eed781'
@@ -1559,17 +1560,40 @@ function flakes() {
     c.drawImage(art.ice, -x * 3, -y * 3 + random(-50, 50), 2400, 2400)
     c.globalAlpha = 1
     const light = c.createLinearGradient(-14, -24, 18, 25)
-    light.addColorStop(0, '#fff7c8ad')
+    light.addColorStop(0, '#fff7c8df')
     light.addColorStop(0.4, '#fffde900')
-    light.addColorStop(1, '#361f2e85')
+    light.addColorStop(0.86, '#361f2e73')
+    light.addColorStop(1, '#adeaff73')
     c.fillStyle = light
     c.fillRect(-48, -48, 96, 96)
+    // Angled faces catch the sun along the fractured edge.
+    c.strokeStyle = '#fff9df96'
+    c.lineWidth = 2.1
+    c.stroke(flake)
     for (let j = 0; j < 23; j++) {
-      oval(c, random(-35, 35), random(-30, 20), random(1, 3), random(1, 2.5), '#ffffed80')
+      const u = random(-35, 35)
+      const v = random(-30, 20)
+      const w = random(1, 4)
+      const h = random(1, 4)
+      c.fillStyle = j % 3 ? '#fffef0c9' : '#cff6ff95'
+      c.beginPath()
+      c.moveTo(u - w, v + h)
+      c.lineTo(u, v - h)
+      c.lineTo(u + w, v - h * 0.5)
+      c.fill()
     }
     c.restore()
   }
-  return focusStack(atlas, 96)
+  focusStack(atlas, 96)
+  // Tint a soft copy of each actual silhouette. Leave a little of the
+  // syrup colour in the light transmitted through the ice onto the table.
+  const row = 96 * flakeShadowRow
+  c.filter = 'none'
+  c.drawImage(atlas, 0, 4 * 96, atlas.width, 96, 0, row, atlas.width, 96)
+  c.globalCompositeOperation = 'source-atop'
+  c.fillStyle = '#29213acc'
+  c.fillRect(0, row, atlas.width, 96)
+  return atlas
 }
 
 // Individual red beans, sweetcorn and attap chee sampled from the bowl.
@@ -1578,11 +1602,22 @@ const toppingSamples = [
   [411, 299, 11, 5.4, 0.23],
   [374, 469, 9, 5.7, 0.13],
   [294, 475.5, 9.4, 4.5, -0.25],
-  [393, 309, 7.8, 8.5, 0.43],
-  [417, 285, 7.6, 8.1, 0.24],
+  [393, 309, 8.9, 7.1, 0.43],
+  [417, 285, 6.7, 9.6, 0.24],
   [425, 482, 13, 10.5, -0.43],
   [470, 477, 15, 8.4, 0.72],
   [449, 490, 15, 7.2, -0.26],
+]
+
+// One cut face with a shallow dent and one kernel tipped onto its
+// side, tapering from a full shoulder to the pale end of the germ.
+const kernels = [
+  new Path2D(`M-.97 -.38 Q-.91 -1.07 -.51 -.96 Q-.09 -.82 .31 -.96
+    C.82 -1.1 .93 -.83 1 -.11 L.93 .48 Q.83 .96 .2 .99
+    L-.54 .94 C-.99 .87 -1.07 .45 -.97 -.38 Z`),
+  new Path2D(`M-.95 -.58 Q-.91 -.95 -.43 -.98 L.49 -.94
+    C1.05 -.9 1.05 -.45 .91 -.12 L.45 .79 Q.3 1.08 -.12 .94
+    L-.54 .78 C-.91 .62 -1.08 .12 -.95 -.58 Z`),
 ]
 
 function toppings() {
@@ -1595,28 +1630,26 @@ function toppings() {
     c.translate(112 * i + 56, 56)
     c.scale(3, 3)
     const seed = i >= 6
+    const kernel = kernels[i - 4]
     c.beginPath()
-    if (seed) {
+    if (kernel) {
+      const sample = c.getTransform()
+      c.rotate(angle)
+      c.scale(rx, ry)
+      c.clip(kernel)
+      c.setTransform(sample)
+    } else if (seed) {
       // Vary the lobe and taper of each palm seed as it turns in the light.
       c.rotate(angle)
       c.moveTo(-rx, 0)
       c.bezierCurveTo(-rx, -ry, rx * (i === 7 ? 0.75 : -0.1), -1.5 * ry, rx, -0.24 * ry)
       c.bezierCurveTo(rx * 1.22, ry, -rx * 0.93, ry * 1.58, -rx, 0)
       c.rotate(-angle)
-    } else if (i >= 4) {
-      // Keep the flat cut face and plump shoulders of the sweetcorn.
-      c.rotate(angle)
-      c.moveTo(-rx, -0.3 * ry)
-      c.quadraticCurveTo(-rx, -ry, -0.58 * rx, -ry)
-      c.lineTo(0.46 * rx, -ry)
-      c.quadraticCurveTo(rx, -ry, rx, 0.16 * ry)
-      c.bezierCurveTo(rx, 1.35 * ry, -rx, 1.31 * ry, -rx, 0.37 * ry)
-      c.closePath()
-      c.rotate(-angle)
+      c.clip()
     } else {
       c.ellipse(0, 0, rx, ry, angle, 0, tau)
+      c.clip()
     }
-    c.clip()
     if (seed) c.globalAlpha = 0.82
     c.drawImage(art.ice, -x, -y, 800, 800)
     c.globalAlpha = 1
@@ -1624,7 +1657,7 @@ function toppings() {
     glaze.addColorStop(0, '#fff7d609')
     glaze.addColorStop(1, seed ? '#c9b78333' : '#33091c66')
     c.fillStyle = glaze
-    c.fill()
+    c.fillRect(-18, -18, 36, 36)
     if (seed) {
       // The palm seed transmits the warm background through a cool core.
       c.rotate(angle)
@@ -1657,12 +1690,36 @@ function toppings() {
       oval(c, 0.09, 0.7, 0.42, 0.16, '#30061b88', -0.15)
       oval(c, 0.03, 0.74, 0.29, 0.07, '#eba167a6', -0.19)
     } else {
-      const kernel = c.createRadialGradient(-2, -3, 1, 0, 0, ry)
-      kernel.addColorStop(0, '#ffe49240')
-      kernel.addColorStop(0.74, '#ed8f1866')
-      kernel.addColorStop(1, '#73230caa')
-      c.fillStyle = kernel
+      c.rotate(angle)
+      c.scale(rx, ry)
+      const flesh = c.createLinearGradient(-1, -0.35, 1, 0.42)
+      flesh.addColorStop(0, '#ce7416a6')
+      flesh.addColorStop(0.21, '#ffdf5861')
+      flesh.addColorStop(0.63, '#ffc51f57')
+      flesh.addColorStop(1, '#8e3808b5')
+      c.fillStyle = flesh
+      c.fill(kernel)
+      // A creamy crease in the broad crown, a slim ridge on the side.
+      c.beginPath()
+      if (i === 4) {
+        c.moveTo(-0.84, -0.53)
+        c.bezierCurveTo(-0.5, 0.42, 0.69, 0.26, 0.84, -0.62)
+        c.quadraticCurveTo(0.04, -0.14, -0.84, -0.53)
+      } else {
+        c.moveTo(-0.62, -0.75)
+        c.quadraticCurveTo(-0.61, 0.91, 0.25, 0.88)
+        c.quadraticCurveTo(-0.27, 0.58, -0.62, -0.75)
+      }
+      c.fillStyle = '#fff4ac88'
       c.fill()
+      const edge = c.createRadialGradient(0, 0, 0.62, 0, 0, 1.17)
+      edge.addColorStop(0, '#96410000')
+      edge.addColorStop(1, '#631e0f9c')
+      c.fillStyle = edge
+      c.fill(kernel)
+      c.lineWidth = 0.12
+      c.strokeStyle = '#94431084'
+      c.stroke(kernel)
     }
     c.restore()
   })
@@ -1730,7 +1787,11 @@ function spillTopping(s, [x, z, topping, pool], shape) {
   const roll = topping >= 6
     ? [-0.39, 0.34, -0.08][topping - 6] + random(-0.09, 0.09)
     : random(-0.34, 0.34)
-  const tilt = roll + (rx < ry ? Math.PI / 2 : 0)
+  // Rest the wide crown on its flat edge and the tapered kernel on
+  // its sloping side, so each catches a different part of the window.
+  let tilt = roll + (rx < ry ? Math.PI / 2 : 0)
+  if (topping === 4) tilt = 0.12 + roll * 0.42
+  if (topping === 5) tilt = Math.PI / 2 - 0.24 + roll * 0.46
   s.restAngle = tilt - axis
   const support = Math.hypot(rx * Math.sin(tilt), ry * Math.cos(tilt))
   s.foot = support * 0.85 * (topping >= 6 ? 0.88 : 1) * s.radius / 8
@@ -1851,6 +1912,8 @@ function drawTopping(c, s, food, blur, reflection = false) {
   const tilt = angle + axis
   c.rotate(axis)
   c.scale(rx * s.radius / 8, ry * s.radius / 8)
+  const kernel = kernels[s.topping - 4]
+  if (kernel) c.clip(kernel)
   c.rotate(-tilt - 0.48)
   const shine = 0.5 + 0.5 * Math.cos(2 * tilt + s.radius)
   const sunlight = clamp((390 - s.position.x) / 106)
@@ -1868,15 +1931,16 @@ function drawTopping(c, s, food, blur, reflection = false) {
     oval(c, 0.14, -0.66, 0.055, 0.041, '#fff9e7dd')
     return
   }
-  if (s.topping >= 4) {
+  if (kernel) {
     // The window stays above the kernel even if the sample turns over.
-    const light = c.createLinearGradient(0, -0.9, 0, 0.9)
-    light.addColorStop(0, '#fff7ce85')
-    light.addColorStop(0.36, '#fff2c900')
-    light.addColorStop(0.86, '#49253099')
-    light.addColorStop(1, '#ffd18478')
-    oval(c, 0, 0, 0.96, 0.9, light)
-    oval(c, -0.09, -0.61, 0.17, 0.088, '#fffef4e3', -0.16)
+    const light = c.createLinearGradient(0, -1, 0, 1)
+    light.addColorStop(0, `rgba(${mix(213, 255, sunlight)}, 241, ${mix(255, 206, sunlight)}, ${mix(0.44, 0.79, sunlight)})`)
+    light.addColorStop(0.43, '#fff2c900')
+    light.addColorStop(0.86, '#50151cbb')
+    light.addColorStop(1, '#b9511488')
+    c.fillStyle = light
+    c.fillRect(-1.5, -1.5, 3, 3)
+    oval(c, -0.12, -0.61, 0.1 + 0.14 * shine, 0.088, '#fffef4e3', -0.16)
     oval(c, 0.15, -0.63, 0.052, 0.041, '#fff5def0')
     return
   }
@@ -1890,6 +1954,13 @@ function drawTopping(c, s, food, blur, reflection = false) {
   c.globalAlpha *= (0.18 + 0.57 * shine + 0.25 * sunlight) / (1 + blur)
   oval(c, -0.12, -0.65, 0.12 + 0.16 * shine, 0.104, '#fff9e7', -0.19)
   oval(c, 0.26, -0.63, 0.08, 0.068, '#fff5de', 0.3)
+}
+
+function drawFlake(c, s, atlas, row) {
+  const r = s.radius * 1.08
+  c.rotate(s.angle)
+  c.scale(1, 0.8 + 0.2 * Math.sin(s.angle * 1.7))
+  c.drawImage(atlas, 96 * s.sprite, 96 * row, 96, 96, -r, -r, 2 * r, 2 * r)
 }
 
 function drawChip(c, s, atlas, food) {
@@ -1908,12 +1979,9 @@ function drawChip(c, s, atlas, food) {
     const blur = Math.max(s.topping >= 6 ? 1 : 0, Math.round(5 * defocus))
     drawTopping(c, s, food, blur)
   } else {
-    const r = s.radius * 1.08
     const blur = Math.round(1 + 4 * Math.max(defocus, scatter * 0.82))
     c.globalAlpha *= 0.93 - 0.26 * scatter
-    c.rotate(s.angle)
-    c.scale(1, 0.8 + 0.2 * Math.sin(s.angle * 1.7))
-    c.drawImage(atlas, 96 * s.sprite, 96 * blur, 96, 96, -r, -r, 2 * r, 2 * r)
+    drawFlake(c, s, atlas, blur)
     const shine = Math.sin(s.angle)
     if (shine > 0.967 && blur <= 2 && s.age < 1.5) {
       glint(c, 0, 0, (shine - 0.967) * 37 * s.radius / blur)
@@ -1922,25 +1990,44 @@ function drawChip(c, s, atlas, food) {
   c.restore()
 }
 
-function contactShadow(c, piece, food) {
+function contactShadow(c, piece, food, atlas) {
   const { x, y, z } = piece.position
   const height = Math.max(0, tableY - y)
   if (z >= 242 || height > 90) return
   const zoom = focalLength / (focalLength - z)
-  const topping = piece.topping >= 0
-  const seed = piece.topping >= 6
   const foot = piece.foot ?? piece.radius * 0.49
-  const width = piece.radius * (seed ? 1.4 : 1)
-  const radius = width * (topping ? 2.1 + height * 0.024 : 1.3 + height * 0.018)
   const tableX = 400 + (x - 400) * zoom
   const floor = 400 + (tableY - 400 + foot) * zoom
   if (floor < 589 && Math.abs(tableX - 400) < 84) return
   c.save()
   c.translate(tableX, floor)
   c.scale(zoom, zoom)
-  const opacity = topping ? 1 : clamp((1.95 - piece.age) * 2)
-  c.globalAlpha = opacity * (1 - height / 90) ** 2
-  if (topping && height < 24) {
+  if (piece.topping < 0) {
+    const fade = clamp((1.95 - piece.age) * 2)
+    // A broken reflection of the syrup colour meets the shard on
+    // each skip. The rough wet surface diffuses it within a few pixels.
+    if (height < 15 && piece.radius > 5.5) {
+      c.save()
+      c.globalAlpha = 0.32 * fade * (1 - height / 15) ** 2
+      c.scale(1, -0.46)
+      c.translate(0, -foot - height)
+      drawFlake(c, piece, atlas, 5)
+      c.restore()
+    }
+    // Flatten the same tumbling shard in perspective. Its shadow loses
+    // contrast quickly as it lifts off the wet laminate between bounces.
+    c.globalAlpha = 0.24 * fade * (1 - height / 90) ** 4
+    c.translate(height * 0.13, 0)
+    c.scale(1, 0.43)
+    drawFlake(c, piece, atlas, flakeShadowRow)
+    c.restore()
+    return
+  }
+  const seed = piece.topping >= 6
+  const width = piece.radius * (seed ? 1.4 : 1)
+  const radius = width * (2.1 + height * 0.024)
+  c.globalAlpha = (1 - height / 90) ** 2
+  if (height < 24) {
     c.save()
     c.globalAlpha *= 1 - height / 24
     c.globalAlpha *= seed ? 0.27 : 0.29
@@ -1962,8 +2049,8 @@ function contactShadow(c, piece, food) {
     c.fillRect(-1, -1, 2, 2)
     c.restore()
   }
-  c.translate(height * 0.23 + (topping ? 4 : 0), 0)
-  c.scale(1, (topping ? 0.25 : 0.36) + 0.003 * height)
+  c.translate(height * 0.23 + 4, 0)
+  c.scale(1, 0.25 + 0.003 * height)
   const shade = c.createRadialGradient(0, 0, 0, 0, 0, radius)
   shade.addColorStop(0, '#130806eb')
   shade.addColorStop(0.45, '#140c0a99')
@@ -2376,7 +2463,7 @@ export function ice() {
       if (s.topping < 0 && (s.position.z >= 540 || s.age >= 1.95 || s.position.y > 846)) pieces.splice(i, 1)
     }
     for (const s of pieces) if (s.impact) syrupStain(c, s)
-    for (const s of pieces) contactShadow(c, s, food)
+    for (const s of pieces) contactShadow(c, s, food, atlas)
     pieces.sort((a, b) => a.position.z - b.position.z)
     for (const s of pieces) drawChip(c, s, atlas, food)
     drawSpray(c, drops, step, syrup)

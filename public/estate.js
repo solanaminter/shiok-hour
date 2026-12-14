@@ -901,20 +901,26 @@ function puzzleWorld(renderer) {
   return draw
 }
 
-function paintTiles({ c, w, h }, positions, edge) {
+function tileOutline({ c, w, h }, { x, y, arc, lift, focus }, cell) {
+  c.translate(w / 2 + x * cell, h / 2 + y * cell)
+  c.rotate(arc * 0.15 - focus * 0.05)
+  c.scale(cell * (1 + lift * 0.14), cell * (1 + lift * 0.14))
+  c.beginPath()
+  c.roundRect(-0.49, -0.49, 0.98, 0.98, 0.05)
+}
+
+function paintTiles(view, positions, edge) {
+  const { c } = view
   const cell = edge / 3
   const unit = art.katong.width / 3
-  for (const { id, x, y, arc, lift, focus, seated } of [...positions].sort((a, b) => a.lift - b.lift)) {
+  for (const pose of [...positions].sort((a, b) => a.lift - b.lift)) {
+    const { id, lift, focus, seated } = pose
     c.save()
-    c.translate(w / 2 + x * cell, h / 2 + y * cell)
-    c.rotate(arc * 0.15 - focus * 0.05)
-    c.scale(cell * (1 + lift * 0.14), cell * (1 + lift * 0.14))
+    tileOutline(view, pose, cell)
     c.shadowColor = '#000c'
     c.shadowBlur = cell * 0.1
     c.shadowOffsetY = lift * cell * 0.21
     c.fillStyle = focus > 0.1 ? '#ffdb69' : '#af7e46'
-    c.beginPath()
-    c.roundRect(-0.49, -0.49, 0.98, 0.98, 0.05)
     c.fill()
     c.shadowBlur = c.shadowOffsetY = 0
     c.drawImage(art.katong, (id % 3) * unit, Math.floor(id / 3) * unit,
@@ -967,7 +973,19 @@ export function puzzle() {
       c.translate(0, -rise)
     }
     tray(view, edge)
-    if (solvedAt === Infinity && pressed && x >= left && x < left + edge && y >= top && y < top + edge) {
+    const draw = world && !renderer.getContext().isContextLost() ? world : paintTiles
+    let tappedSelection = false
+    if (pressed && active !== -1 && draw === paintTiles) {
+      // The lifted tile can cover a neighbouring cell. Test the painted
+      // outline first, in the same CSS coordinates as the pointer.
+      c.save()
+      c.resetTransform()
+      tileOutline(view, poses[active], cell)
+      tappedSelection = c.isPointInPath(x, y)
+      c.restore()
+    }
+    if (tappedSelection) active = -1
+    else if (solvedAt === Infinity && pressed && x >= left && x < left + edge && y >= top && y < top + edge) {
       const pick = Math.floor((x - left) / cell) + 3 * Math.floor((y - top) / cell)
       if (active === -1) active = pick
       else {
@@ -1001,10 +1019,7 @@ export function puzzle() {
       pose.seated = pose.id === i ? clamp((progress - 0.85) / 0.15) * (1 - pose.focus) : 0
       pose.shine = elapsed < 0.95 ? elapsed * 3.1 - 0.9 : (t % 5) * 2.2 - i % 3 - Math.floor(i / 3) * 0.3 - 0.3
     })
-    if (reveal < 1) {
-      const draw = world && !renderer.getContext().isContextLost() ? world : paintTiles
-      draw(view, poses, edge)
-    }
+    if (reveal < 1) draw(view, poses, edge)
     if (reveal > 0) {
       c.globalAlpha = reveal
       c.drawImage(art.katong, left, top, edge, edge)

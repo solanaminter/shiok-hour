@@ -7,7 +7,7 @@ export function lens(renderer, scene, camera, rider, water, shadow) {
   const film = new T.WebGLRenderTarget(1, 1, {
     type: hdr ? T.HalfFloatType : T.UnsignedByteType,
     depthTexture: new T.DepthTexture(1, 1),
-    samples: hdr ? 2 : 0,
+    samples: 4,
   })
   const reflector = new T.PerspectiveCamera()
   const forward = new T.Vector3()
@@ -79,9 +79,11 @@ export function lens(renderer, scene, camera, rider, water, shadow) {
   const screen = new T.Mesh(new T.PlaneGeometry(2, 2), pass)
   screen.frustumCulled = false
   const flat = new T.Camera()
-  return function expose() {
+  return function expose(pixelBudget = 1650000) {
     const { width, height } = renderer.domElement
-    film.setSize(width, height)
+    // Keep the focal plane smooth on smaller displays within the GPU budget.
+    const scale = Math.min(1.45, Math.max(1, Math.sqrt(pixelBudget / (width * height))))
+    film.setSize(Math.round(width * scale), Math.round(height * scale))
     pass.uniforms.texel.value.set(1 / width, 1 / height)
     pass.uniforms.focus.value = camera.position.distanceTo(rider.position)
 

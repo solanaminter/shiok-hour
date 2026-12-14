@@ -229,14 +229,17 @@ function museum(build, at) {
   const center = at(-23, 0, 11)
   const point = (angle, radius, y) =>
     center.clone().add(vec(radius * Math.sin(angle), y, radius * Math.cos(angle)))
-  build.add('disc', pearl, point(0, 0, 1.3), [6.51, 0.49, 6.51])
+  for (let i = 0; i < 4; i++) {
+    const radius = 7.3 - i * 0.27
+    build.add('disc', i === 3 ? pearl : '#827969', point(0, 0, 0.54 + i * 0.29), [radius, 0.3, radius])
+  }
   build.add('disc', basalt, point(0, 0, 2.47), [2.41, 2.15, 2.41])
   for (let i = 0; i < 10; i++) {
     const angle = (tau * i) / 10
     const height = 5.4 + 2.7 * Math.cos(angle + 0.6) ** 2
-    for (let j = 0; j < 4; j++) {
-      const a = angle + (j - 2) * 0.156,
-        b = a + 0.156
+    for (let j = 0; j < 14; j++) {
+      const a = angle + (j - 7) * 0.044,
+        b = a + 0.044
       const petal = (u, t) => {
         const curve = Math.cos((u - angle) * 4.8)
         return point(
@@ -245,9 +248,9 @@ function museum(build, at) {
           2.7 + t * t * (height - 2.7) + curve * 0.81 * t,
         )
       }
-      for (let k = 0; k < 5; k++) {
-        const v = k / 5,
-          u = v + 0.2
+      for (let k = 0; k < 12; k++) {
+        const v = k / 12,
+          u = (k + 1) / 12
         build.skin.quad(petal(a, v), petal(b, v), petal(b, u), petal(a, u), ivory)
       }
       build.skin.quad(
@@ -291,6 +294,15 @@ export function marina(scene, mats, foliage) {
       z = Math.cos(a) * 18 * r
     if (x < -17 && z > 5) continue
     foliage.bush(at(x, 1.55, z), 2.5 + random() * 2.5, 2 + random() * 2, 0.83)
+  }
+  // Low planted terraces soften the sea wall below the promenade.
+  for (let i = 0; i < 146; i++) {
+    const a = tau * i / 146
+    const x = Math.sin(a) * 36.7
+    const z = Math.cos(a) * 18.2
+    const size = 1.3 + random() * 1.7
+    build.add('stone', '#726657', at(x, 0.05, z), [size, 0.58, size], yaw(a))
+    if (random() < 0.63) foliage.bush(at(x, 0.65, z), size, size * 0.45, 0.8)
   }
   build.finish(scene)
   build.skin.finish(scene)

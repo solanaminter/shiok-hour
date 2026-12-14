@@ -181,13 +181,18 @@ function hairstyle(head) {
 
   const tail = new Surface()
   // A dense core plus tapered, individually combed clumps. Z is arc distance.
-  for (let i = 0; i < 24; i++) {
-    const a = i * 2.4, outer = i > 16
+  // Close the gaps between the locks against bright water.
+  tail.grid(hair, 16, 18, (u, t) => {
+    const r = (24 + 21 * sin(PI * t)) * (1 - t ** 4)
+    return [r * cos(TAU * u), r * sin(TAU * u), 416 * t]
+  }, true)
+  for (let i = 0; i < 18; i++) {
+    const a = i * 2.4, outer = i > 13
     const length = 410 + 54 * sin(i * 5.3) - 44 * cos(a)
     tail.grid(locks[i % 5], outer ? 4 : 6, 16, (u, t) => {
-      const radius = (outer ? 3 : 17 + 4 * cos(i)) * (1 - t ** 1.7)
+      const radius = (outer ? 11 : 21 + 4 * cos(i)) * (1 - t ** 1.7)
       const spiral = a + t * 1.6 + 0.43 * sin(7 * t + i)
-      const spread = Math.sqrt(i / 28) * (12 + 37 * sin(PI * t * 0.78) + 20 * t)
+      const spread = Math.sqrt(i / 28) * (12 + 32 * sin(PI * t * 0.78) + 15 * t)
       return [spread * cos(spiral) + radius * sin(TAU * u),
         spread * sin(spiral) + radius * cos(TAU * u), t * length, 0.67 + 0.42 * sin(u * PI)]
     }, true)

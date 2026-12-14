@@ -232,6 +232,11 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
           gl_Position=vec4(0.,0.,2.,1.);return;
         }
         vUv=uv;
+        if (limit==74.) {
+          float roll=sin(8.3*base.x-2.9*base.z);
+          vUv.x+=.083*roll*uv.y;
+          vUv.y+=.14*roll*(uv.x-.5);
+        }
         float fade=1.-smoothstep(limit*.76,limit,dist);
         float size=params.x*fade*smoothstep(.48,1.85,dist);
         float gust=.083*sin(base.z*.83+base.x*.34+time*1.65)+.017*sin(time*3.+base.x);
@@ -247,6 +252,7 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
       varying float dist,lum;
       ${haze}
       void main(){
+        if(any(lessThan(vUv,vec2(0.)))||any(greaterThan(vUv,vec2(1.))))discard;
         vec4 sampleColor=texture2D(picture,vUv);
         float fringe=.09+.105*abs(vUv.x-.5)+.046*sin(21.*vUv.x);
         if(sampleColor.a*smoothstep(.0,fringe,vUv.y)<.46)discard;
@@ -312,10 +318,17 @@ export function terrain(scene, art, time, projection) {
     const variation = Math.sin(pos.x * 43 + pos.z * 11)
     if (kind === 'grass' && variation > 0.28) kind = 'ferns'
     if (kind === 'grass' && variation < -0.76) kind = 'flowers'
-    if (kind === 'cosmos' && variation < -0.67) kind = 'coral'
-    if (kind === 'cosmos' && variation > 0.63) kind = 'pink'
-    if (kind === 'pink' && variation < -0.77) kind = 'flowers'
-    if (kind === 'pink' && variation > -0.15) kind = 'coral'
+    if (kind === 'cosmos' || kind === 'pink' || kind === 'flowers') {
+      // Interrupt broad fields of colour with shorter herbs and mixed blooms.
+      const pocket = Math.cos(pos.z * 2.14 + pos.x * 1.32)
+      if (pocket > 0.74) {
+        kind = variation < 0.18 ? 'ferns' : 'grass'
+        height *= 0.68
+      } else if (variation > 0.82) kind = 'coral'
+      else if (variation < -0.69) kind = 'flowers'
+      else if (pocket < -0.66) kind = variation < 0 ? 'pink' : 'cosmos'
+      height *= 0.93 + 0.25 * Math.sin(pos.x * 7.1 - pos.z * 5.4)
+    }
     const scale = art[kind].width / art[kind].height
     const flip = random() > 0.5 ? 1 : -1
     const size = height * (0.72 + random() * 0.55)

@@ -21,6 +21,7 @@ export function gallery(container) {
   }
   const surface = renderer.domElement
   surface.setAttribute('aria-hidden', 'true')
+  surface.addEventListener('webglcontextlost', stop)
   container.append(surface)
   const image = new T.Texture()
   const depth = new T.Texture()
@@ -73,7 +74,15 @@ export function gallery(container) {
     crop.set((1 - u) * focus, (1 - v) * 0.5, u, v)
     motion.x += 0.055 * (aim.x + 0.011 * Math.sin(now * 0.00052) - motion.x)
     motion.y += 0.055 * (aim.y + 0.008 * Math.cos(now * 0.0007) - motion.y)
-    renderer.render(screen, camera)
+    // A context reset during shader compilation can invalidate the program
+    // before Three.js reads its log. Leave the painted CSS cover visible.
+    try {
+      renderer.render(screen, camera)
+    } catch (error) {
+      if (!gl.isContextLost()) throw error
+    }
+    if (gl.isContextLost()) return stop()
+    surface.style.opacity = '1'
     request = requestAnimationFrame(draw)
   }
   window.addEventListener('pointermove', (event) => {
@@ -95,13 +104,12 @@ export function gallery(container) {
       } catch {
         return
       }
-      if (current !== version) return
+      if (current !== version || gl.isContextLost()) return
       image.image = art[name]
       depth.image = art[name + 'Depth']
       image.needsUpdate = depth.needsUpdate = true
       focus = (scene.focus || 50) / 100
       draw(performance.now())
-      surface.style.opacity = '1'
     },
   }
 }

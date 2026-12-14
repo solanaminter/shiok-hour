@@ -2,6 +2,9 @@ import * as T from './vendor/three.module.min.js'
 import { at } from './course.js'
 import { terrain } from './terrain.js'
 import { atmosphere } from './sky.js'
+import { lens } from './lens.js'
+import { breeze } from './breeze.js'
+import { shoal } from './rays.js'
 import { structures } from './structures.js'
 import { buildCyclist } from './cyclist.js'
 import { art } from '../canvas.js'
@@ -11,15 +14,20 @@ const { damp, clamp, smoothstep } = T.MathUtils
 const up = new T.Vector3(0, 1, 0)
 
 export function createWorld() {
-  const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+  const renderer = new T.WebGLRenderer({ powerPreference: 'high-performance' })
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(55, 1, 0.075, 850)
   const time = { value: 0 }
-  atmosphere(scene, art, time)
-  const updateTerrain = terrain(scene, art, time)
   const rotate = structures(scene)
+  scene.traverse((object) => object.layers.enable(2))
+  const water = atmosphere(scene, art, time)
+  const glide = shoal(scene, art['coast/ray.bin'], time)
+  const shadow = { target: new T.WebGLRenderTarget(1024, 1024), matrix: new T.Matrix4() }
+  const updateTerrain = terrain(scene, art, time, shadow)
   const rider = buildCyclist()
   scene.add(rider.root)
+  breeze(scene, time, rider.root)
+  const expose = lens(renderer, scene, camera, rider.root, water, shadow)
   const canvas = renderer.domElement
   canvas.setAttribute('aria-hidden', 'true')
 
@@ -27,6 +35,7 @@ export function createWorld() {
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false)
     time.value = t
     rotate(t)
+    glide(t)
     const road = at(distance)
     const position = road.center.clone().addScaledVector(road.right, lane)
     rider.root.position.copy(position)
@@ -61,13 +70,13 @@ export function createWorld() {
     camera.lookAt(target)
     camera.rotateZ(-lean * 0.15)
     updateTerrain(camera, position, road.right)
-    renderer.render(scene, camera)
+    expose()
   }
   return {
     canvas,
     render,
     capture() {
-      renderer.render(scene, camera)
+      expose()
       return canvas.toDataURL()
     },
   }

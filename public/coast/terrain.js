@@ -3,31 +3,57 @@ import { at, ground, length, randomSequence, texture } from './course.js'
 
 const haze = `
   vec3 haze(vec3 col,float d){
-    return mix(col,vec3(.74,.863,.886),1.-exp(-.000019*d*d));
+    return mix(pow(max(col,vec3(0.)),vec3(2.2)),vec3(.66,.79,.9),1.-exp(-.000014*d*d));
   }`
 
-function landscape(scene, art, shadows) {
+const steps = Math.ceil(length / 0.65)
+const half = [0, 1, 1.65, 2.05, 2.6, 3.4, 4.3, 5.4, 6.7, 8, 9.5, 11, 12.5, 14, 16, 18, 20, 22, 24]
+const cross = half
+  .slice(1)
+  .reverse()
+  .map((x) => -x)
+  .concat(half)
+
+// Sample the exact same triangles for the terrain and the roots. Analytic
+// ground heights can miss the visible surface on steep banks.
+function trail() {
+  const rows = Array.from({ length: steps + 1 }, (_, i) => {
+    const frame = at((length * i) / steps)
+    return cross.map((offset) => ground(frame, offset))
+  })
+  function surface(distance, offset) {
+    const s = (distance * steps) / length
+    const row = Math.floor(s)
+    const along = s - row
+    const j = cross.findIndex((x) => x > offset) - 1
+    const across = (offset - cross[j]) / (cross[j + 1] - cross[j])
+    const corner = rows[row][j].clone()
+    return corner
+      .multiplyScalar(1 - Math.max(along, across))
+      .addScaledVector(rows[row + 1][j + 1], Math.min(along, across))
+      .addScaledVector(
+        along > across ? rows[row + 1][j] : rows[row][j + 1],
+        Math.abs(along - across),
+      )
+  }
+  return { rows, surface }
+}
+
+function landscape(scene, art, shadows, projection, rows) {
   const cyclist = { value: new T.Vector4() }
   const vertices = [],
     coords = [],
     indices = [],
     shade = []
-  const steps = Math.ceil(length / 0.82)
-  const half = [0, 1, 1.65, 2.05, 2.6, 3.4, 4.3, 5.4, 6.7, 8, 9.5, 11, 12.5, 14, 16, 18, 20, 22, 24]
-  const cross = half
-    .slice(1)
-    .reverse()
-    .map((x) => -x)
-    .concat(half)
   for (let i = 0; i <= steps; i++) {
     const d = (length * i) / steps
-    const frame = at(d)
     cross.forEach((offset, j) => {
-      const pos = ground(frame, offset)
+      const pos = rows[i][j]
       const k = vertices.length / 3
       vertices.push(...pos.toArray())
       coords.push(offset, d)
-      let light = 0.94 + 0.09 * Math.sin(pos.x * 0.17 + pos.z * 0.21) + 0.04 * Math.cos(pos.z * 0.62)
+      let light =
+        0.94 + 0.09 * Math.sin(pos.x * 0.17 + pos.z * 0.21) + 0.04 * Math.cos(pos.z * 0.62)
       for (const [base, r] of shadows) {
         const dx = pos.x - base.x - r * 0.68,
           dz = pos.z - base.z - r * 0.6
@@ -49,6 +75,8 @@ function landscape(scene, art, shadows) {
   const material = new T.ShaderMaterial({
     uniforms: {
       cyclist,
+      silhouette: { value: projection.target.texture },
+      sunCamera: { value: projection.matrix },
       grass: { value: texture(art.meadow, true) },
       road: { value: texture(art.sand, true) },
     },
@@ -61,32 +89,38 @@ function landscape(scene, art, shadows) {
       void main(){
         world=position;
         path=uv;
-        light=shade*(.82+.21*dot(normal,normalize(vec3(.6,1.,.18))));
+        light=shade*(.86+.36*dot(normal,normalize(vec3(-.56,.34,-.88))));
         gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
       }`,
     fragmentShader: `
       uniform sampler2D grass,road;
       uniform vec4 cyclist;
+      uniform mat4 sunCamera;
+      uniform sampler2D silhouette;
       varying vec2 path;
       varying vec3 world;
       varying float light;
       ${haze}
       void main(){
-        vec3 leaves=texture2D(grass,world.xz*.118).rgb;
-        vec3 dirt=texture2D(road,world.xz*.235).rgb;
-        float grain=texture2D(grass,world.xz*.73).g;
+        vec3 leaves=texture2D(grass,world.xz*.25).rgb;
+        vec3 dirt=texture2D(road,path*.158).rgb;
+        float grain=texture2D(grass,world.xz*.39).g;
         float edge=abs(path.x)+1.1*(grain-.65)+.13*sin(path.y*2.)+.22*cos(path.y*.43);
-        vec3 meadow=leaves*vec3(1.,.91,.86)*(.67+.45*grain);
-        vec3 gravel=dirt*vec3(.96,.88,.81)*(.65+.49*grain);
-        gravel+=.036*cos(path.x*5.);
+        vec3 meadow=mix(vec3(.39,.54,.215),leaves,.48)*vec3(1.25,1.05,.71)*(.71+.51*grain);
+        vec3 gravel=dirt*vec3(1.05,.97,.92)*(.9+.22*grain);
+        gravel+=.038*cos(path.x*5.)+.04*(texture2D(road,path*.046).r-.5);
         vec3 col=mix(gravel,meadow,smoothstep(1.55,2.25,edge));
         col=mix(dirt,col,smoothstep(-.05,.47,world.y));
         vec2 rel=world.xz-cyclist.xy;
         vec2 local=vec2(dot(rel,cyclist.zw),dot(rel,vec2(-cyclist.w,cyclist.z)));
         float contact=length(local*vec2(3.3,1.05));
-        col*=.55+.45*smoothstep(.05,1.,contact);
-        col*=.72+.28*smoothstep(.28,.86,length(rel-vec2(.53,.45)));
-        col*=light*(.84+.16*smoothstep(.0,.72,abs(edge-2.28)));
+        col*=.59+.41*smoothstep(.05,1.,contact);
+        vec2 sunUV=(sunCamera*vec4(world,1.)).xy*.5+.5;
+        if(max(abs(sunUV.x-.5),abs(sunUV.y-.5))<.49 && length(rel)<7.){
+          float value=texture2D(silhouette,sunUV).r;
+          col*=mix(vec3(.39,.48,.58),vec3(1.),value);
+        }
+        col*=light*(.7+.3*smoothstep(.0,.72,abs(edge-2.28)));
         gl_FragColor=vec4(haze(col,length(cameraPosition-world)),1.);
       }`,
   })
@@ -132,11 +166,11 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
         vUv=uv;
         float fade=1.-smoothstep(limit*.76,limit,dist);
         float size=params.x*fade*smoothstep(.48,1.85,dist);
-        float gust=.052*sin(base.z*.83+base.x*.34+time*1.65)+.017*sin(time*3.+base.x);
+        float gust=.083*sin(base.z*.83+base.x*.34+time*1.65)+.017*sin(time*3.+base.x);
         vec3 across=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
         vec3 p=base+across*size*((uv.x-anchor)*params.y+gust*uv.y*uv.y*min(1.,2./params.x));
         p.y+=size*uv.y;
-        lum=params.z*(.54+.52*uv.y);
+        lum=params.z*(.48+.76*uv.y);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader: `
@@ -146,8 +180,10 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
       ${haze}
       void main(){
         vec4 sampleColor=texture2D(picture,vUv);
-        if(sampleColor.a<.39)discard;
-        gl_FragColor=vec4(haze(sampleColor.rgb*lum,dist),1.);
+        float fringe=.09+.105*abs(vUv.x-.5)+.046*sin(21.*vUv.x);
+        if(sampleColor.a*smoothstep(.0,fringe,vUv.y)<.46)discard;
+        vec3 col=sampleColor.rgb*lum*vec3(1.1,.98,.87);
+        gl_FragColor=vec4(haze(col,dist),1.);
       }`,
     side: T.DoubleSide,
   })
@@ -180,7 +216,8 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
   }
 }
 
-export function terrain(scene, art, time) {
+export function terrain(scene, art, time, projection) {
+  const { rows, surface } = trail()
   const random = randomSequence(431)
   const kinds = { grass: [], tree: [], palm: [], pink: [], cosmos: [], flowers: [] }
   const shadows = []
@@ -189,25 +226,33 @@ export function terrain(scene, art, time) {
     const scale = art[kind].width / art[kind].height
     const flip = random() > 0.5 ? 1 : -1
     const size = height * (0.72 + random() * 0.55)
-    const sink = kind === 'grass' ? 0.26 : 0.065
-    kinds[kind].push([pos.x, pos.y - sink * size, pos.z, size, scale * flip, 0.81 + random() * 0.29])
-    if (kind === 'tree' || kind === 'palm') shadows.push([pos, size * (kind === 'tree' ? 0.49 : 0.23)])
+    const sink = kind === 'grass' ? 0.39 : 0.095
+    kinds[kind].push([
+      pos.x,
+      pos.y - sink * size,
+      pos.z,
+      size,
+      (kind === 'grass' ? 1.78 : 1) * scale * flip * (1 + 0.19 * Math.sin(pos.x * 32)),
+      0.81 + random() * 0.29,
+    ])
+    if (kind === 'tree' || kind === 'palm')
+      shadows.push([pos, size * (kind === 'tree' ? 0.49 : 0.23)])
   }
   for (let s = 0; s < length; s += 0.37) {
     const frame = at(s)
     for (const sign of [-1, 1]) {
       const field = Math.sin(0.06 * s + sign * 2) + 0.33 * Math.sin(0.21 * s)
       const shade = Math.sin(s * 0.036) * sign
-      const point = (x) => ground(frame, sign * x)
+      const point = (x) => surface(s, sign * x)
       const bank = point(6).y - frame.center.y
       const low = bank < -0.64
       const border = 1.96 + 0.32 * Math.cos(0.42 * s + sign) + 0.35 * Math.sin(0.16 * s)
-      if (random() < 0.72) plant('grass', point(border + random()), 0.14 + random() * 0.45)
-      plant('grass', point(2.44 + random() * 2.6), 0.48)
-      if (random() < 0.65) plant('grass', point(2.25 + random() * 5), 0.78)
+      if (random() < 0.48) plant('grass', point(border + random()), 0.13 + random() * 0.29)
+      if (random() < 0.36) plant('grass', point(2.44 + random() * 2.6), 0.39)
+      if (random() < 0.33) plant('grass', point(2.25 + random() * 5), 0.67)
       if (field > -0.69 && (!low || field > 0.86)) {
         const color = shade < -0.56 ? 'pink' : 'cosmos'
-        const height = (low ? 0.46 : 0.86) + field * 0.32 + 0.22 * Math.sin(s * 0.64)
+        const height = (low ? 0.32 : 0.68) + field * 0.23 + 0.17 * Math.sin(s * 0.64)
         if (random() < 0.79) plant(color, point(border + 0.28 + random() * 1.47), height)
         if (random() < 0.75)
           plant(color === 'cosmos' ? 'flowers' : color, point(3.6 + random() * 2.7), height * 1.18)
@@ -215,13 +260,18 @@ export function terrain(scene, art, time) {
       }
       if (random() < 0.022 && field < 0.4)
         plant(shade > 0.14 ? 'tree' : 'palm', point(6.8 + random() * 7.4), 7.6 + random() * 4)
-      if (random() < 0.031 && shade < 0.4) plant('tree', point(13 + random() * 5.3), 6.5 + random() * 4)
+      if (random() < 0.031 && shade < 0.4)
+        plant('tree', point(13 + random() * 5.3), 6.5 + random() * 4)
     }
   }
   for (let i = 0; i < 690; i++) {
     const a = i * 2.4,
       r = 218 + random() * 53
-    plant('tree', new T.Vector3(80 + Math.sin(a) * r, 0.28, Math.cos(a) * r - 25), 6 + random() * 12)
+    plant(
+      'tree',
+      new T.Vector3(80 + Math.sin(a) * r, 0.28, Math.cos(a) * r - 25),
+      6 + random() * 12,
+    )
   }
   for (const [x, z, y, r] of [
     [9, -111, 46, 20],
@@ -239,25 +289,87 @@ export function terrain(scene, art, time) {
   const patches = []
   for (const [kind, plants] of Object.entries(kinds)) {
     const tree = kind === 'tree' || kind === 'palm'
-    foliage(
-      scene,
-      art[kind],
-      plants,
-      time,
-      tree ? 360 : kind === 'grass' ? 34 : 74,
-      kind === 'palm' ? 0.05 : 0.5,
-      patches,
-    )
+    foliage(scene, art[kind], plants, time, tree ? 360 : kind === 'grass' ? 34 : 74, 0.5, patches)
   }
+  verge(scene, patches, time, random, surface)
   const shadow = landscape(
     scene,
     art,
     shadows.filter(([p]) => p.y > 1 && p.y < 20),
+    projection,
+    rows,
   )
   return (camera, position, right) => {
     shadow.set(position.x, position.z, right.x, right.z)
     for (const { group, sphere, limit } of patches) {
       group.visible = sphere.distanceToPoint(camera.position) <= limit
     }
+  }
+}
+
+// Bend the individual blades from their roots. Each instance is a tuft, with
+// the same gust travelling across neighbouring patches in world space.
+function verge(scene, patches, time, random, surface) {
+  const material = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    uniforms: { time },
+    vertexShader: `
+      uniform float time;
+      attribute vec4 root;
+      varying vec3 tint;
+      void main(){
+        float d=distance(cameraPosition,root.xyz);
+        float scale=root.w*(1.-smoothstep(14.,25.,d));
+        vec3 blade=position;
+        float tip=position.y;
+        float sway=sin(root.x*.8+root.z*1.3+time*2.)*.23;
+        blade.x+=tip*tip*(.27+sway);
+        vec3 p=root.xyz + blade*vec3(.38,scale,.38);
+        float light=.5+.35*sin(p.z*.65+p.x*.82)+.15*cos(p.x*3.1);
+        tint=mix(vec3(.078,.14,.022),vec3(.91,.79,.23),clamp(tip*light,0.,1.));
+        tint*=.73+.4*root.w;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: `
+      varying vec3 tint;
+      void main(){gl_FragColor=vec4(tint,1.);}`,
+  })
+  const blades = []
+  for (let n = 0; n < 16; n++) {
+    const x = random() - 0.5,
+      z = random() - 0.5,
+      rise = 0.36 + random() * 0.7
+    const dx = 0.02 * Math.sin(n),
+      dz = 0.02 * Math.cos(n)
+    blades.push(x - dx, 0, z - dz, x + dx, 0, z + dz, x * 1.34, rise, z * 1.34)
+  }
+  const vertices = new T.Float32BufferAttribute(blades, 3)
+  const count = Math.ceil(length / 12)
+  for (let i = 0; i < count; i++) {
+    const geometry = new T.InstancedBufferGeometry()
+    geometry.setAttribute('position', vertices)
+    const roots = []
+    const bounds = new T.Box3()
+    for (let j = 0; j < 50; j++) {
+      const station = (length * (i + j / 50)) / count
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 19; k++) {
+          const dist = 1.88 + random() * 0.24 + k * 0.24
+          const pos = surface(station, dist * side)
+          if (pos.y < 0.1) continue
+          const size = (0.18 + random() * 0.29) * T.MathUtils.smoothstep(dist, 1.9, 2.75)
+          roots.push(pos.x, pos.y - 0.036, pos.z, size)
+          bounds.expandByPoint(pos)
+        }
+      }
+    }
+    geometry.setAttribute('root', new T.InstancedBufferAttribute(new Float32Array(roots), 4))
+    geometry.instanceCount = roots.length / 4
+    const sphere = bounds.getBoundingSphere(new T.Sphere())
+    sphere.radius += 1
+    geometry.boundingSphere = sphere
+    const group = new T.Mesh(geometry, material)
+    scene.add(group)
+    patches.push({ group, sphere, limit: 25 })
   }
 }

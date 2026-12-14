@@ -40,13 +40,11 @@ canvas {
 #poster {
   background-size: cover;
   background-position: center;
-  animation: drift 22s ease-in-out alternate infinite;
   pointer-events: none;
 }
-@keyframes drift {
-  to {
-    transform: scale(1.045) translateX(-0.5%);
-  }
+#poster canvas {
+  opacity: 0;
+  transition: opacity .42s ease-out;
 }
 #shade {
   background:
@@ -330,7 +328,7 @@ button[hidden],
 .active #poster {
   display: none;
 }
-main:not(.active) canvas {
+main:not(.active) > canvas {
   visibility: hidden;
 }
 .active .playing {

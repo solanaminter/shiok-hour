@@ -18,6 +18,8 @@ export const scenes = [
       'flowers',
       'tree',
       'heavens',
+      'tide',
+      'coast/ray.bin',
       'palm',
       'meadow',
       'sand',
@@ -25,7 +27,7 @@ export const scenes = [
       'grass',
       'pink',
     ],
-    focus: 60,
+    focus: 33,
   },
   {
     title: 'One Last|Train',
@@ -44,7 +46,7 @@ export const scenes = [
     create: monsoon,
     art: ['rain'],
     music: 'dusk',
-    focus: 60,
+    focus: 33,
   },
   {
     title: 'Big|Catch',

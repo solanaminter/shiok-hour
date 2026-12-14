@@ -1,0 +1,108 @@
+import * as T from './vendor/three.module.min.js'
+
+// Keep highlights above display white until the last pass. Mobile GPUs without
+// float attachments still get the same depth and colour treatment.
+export function lens(renderer, scene, camera, rider, water, shadow) {
+  const hdr = renderer.extensions.has('EXT_color_buffer_float')
+  const film = new T.WebGLRenderTarget(1, 1, {
+    type: hdr ? T.HalfFloatType : T.UnsignedByteType,
+    depthTexture: new T.DepthTexture(1, 1),
+    samples: hdr ? 2 : 0,
+  })
+  const reflector = new T.PerspectiveCamera()
+  const forward = new T.Vector3()
+  const matte = new T.MeshBasicMaterial({ color: 0x000000, side: T.DoubleSide })
+  const light = new T.OrthographicCamera(-4, 4, 4, -4, 0.1, 35)
+  light.layers.set(1)
+  rider.traverse((object) => object.layers.enable(1))
+  const pass = new T.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      frame: { value: film.texture },
+      depth: { value: film.depthTexture },
+      texel: { value: new T.Vector2() },
+      focus: { value: 6 },
+    },
+    vertexShader: `
+      varying vec2 st;
+      void main(){
+        st=uv;
+        gl_Position=vec4(position.xy,0.,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 st;
+      uniform sampler2D frame,depth;
+      uniform vec2 texel;
+      uniform float focus;
+      void main(){
+        vec2 p = st-.5;
+        float z = texture2D(depth,st).r;
+        float distanceToLens = .075 / (1.-z*(1.-.075/850.));
+        float blur = clamp(abs(1.-focus/distanceToLens)*.75-.31,0.,4.);
+        vec3 col = texture2D(frame,st).rgb;
+        vec3 glow = vec3(0.);
+        vec2 ray=vec2(.92,.39);
+        for(int i=0;i<8;i++){
+          col += texture2D(frame, st+texel*ray*blur).rgb;
+          vec3 tap = texture2D(frame, st+texel*ray*(4.+float(i)*2.)).rgb;
+          glow+=max(tap-.76,0.);
+          ray=mat2(-.73737,.67549,-.67549,-.73737)*ray;
+        }
+        // A fine ink edge along silhouettes near the focal plane.
+        float edge=0.;
+        for(int i=0;i<4;i++){
+          vec2 stepUV=vec2(i<2?1.:-1.,mod(float(i),2.)*2.-1.)*texel*.84;
+          float other=texture2D(depth,st+stepUV).r;
+          edge=max(edge,smoothstep(.00065,.0026,other-z));
+        }
+        float ink=edge*(1.-smoothstep(10.,22.,distanceToLens));
+        col=col/9.*(1.-ink*.25)+glow*.024;
+        col*=1.06-.57*dot(p,p);
+        // Gentle highlight shoulder keeps detail in the sky and water.
+        vec3 highlights=max(col-.62,0.);
+        col=min(col,vec3(.62))+highlights/(1.+highlights*2.35);
+        col=pow(max(col,vec3(0.)),vec3(1.04,1.02,1.01));
+        gl_FragColor = vec4(col,1.);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const screen = new T.Mesh(new T.PlaneGeometry(2, 2), pass)
+  screen.frustumCulled = false
+  const flat = new T.Camera()
+  return function expose() {
+    const { width, height } = renderer.domElement
+    film.setSize(width, height)
+    pass.uniforms.texel.value.set(1 / width, 1 / height)
+    pass.uniforms.focus.value = camera.position.distanceTo(rider.position)
+
+    // The rider casts onto the curved trail. A tight light frustum keeps even
+    // the moving spokes and scarf visible in the projected silhouette.
+    light.position.copy(rider.position).addScaledVector(water.sun, 14)
+    light.lookAt(rider.position)
+    renderer.setRenderTarget(shadow.target)
+    renderer.setClearColor(0xffffff)
+    scene.overrideMaterial = matte
+    renderer.render(scene, light)
+    scene.overrideMaterial = null
+    shadow.matrix.multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse)
+
+    // A reflected camera shares the real lens, including the cyclist's bank.
+    // Only the architecture, birds and sky occupy layer two.
+    reflector.copy(camera)
+    reflector.layers.set(2)
+    reflector.position.y *= -1
+    camera.getWorldDirection(forward)
+    forward.y *= -1
+    reflector.up.set(0, 1, 0).applyQuaternion(camera.quaternion)
+    reflector.up.y *= -1
+    reflector.lookAt(forward.add(reflector.position))
+    water.mirror.setSize(Math.ceil(width * 0.36), Math.ceil(height * 0.36))
+    renderer.setRenderTarget(water.mirror)
+    renderer.render(scene, reflector)
+    renderer.setRenderTarget(film)
+    renderer.render(scene, camera)
+    renderer.setRenderTarget(null)
+    renderer.render(screen, flat)
+  }
+}

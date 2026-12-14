@@ -1410,6 +1410,19 @@ function redrawIce(c, shell, core, cells, outline, hits, atlas) {
   c.shadowOffsetX = 7
   c.shadowOffsetY = -7
   c.drawImage(shell.canvas, 250, 230, 310, 286)
+  if (hits >= 5) {
+    // More light passes through the broken crown as it gets thinner.
+    const crest = profile.reduce((a, b) => (a.wall < b.wall ? a : b))
+    const glow = c.createRadialGradient(crest.x - 14, crest.wall, 0, crest.x - 14, crest.wall, 65)
+    glow.addColorStop(0, '#ffffd6bc')
+    glow.addColorStop(0.4, '#ffb87161')
+    glow.addColorStop(1, '#ff6d5500')
+    c.shadowColor = 'transparent'
+    c.globalCompositeOperation = 'screen'
+    c.globalAlpha = (hits - 4) / 3
+    c.fillStyle = glow
+    c.fillRect(250, 230, 310, 286)
+  }
   c.restore()
 
   // Leave loose, translucent granules along the broken rim. Index them
@@ -1454,7 +1467,15 @@ function fracture(cells, x, y, hit) {
   // As the mound loses support, widen the cut to bring down tall
   // flanks even when the player keeps tapping the same hollow.
   const radius = clamp(31 + (y - 240) * 0.09, 29, 55) + 9 * (hit - 1) ** 2
-  const cost = (s) => s.y + (s.x - centre) ** 2 / radius + 8 * Math.sin(s.x * 0.1)
+  // The dense core where rose meets pandan holds together as the loose
+  // sides fall away. Keep a dome of real cells above the back rim so
+  // the last spray starts in the same ice the player just saw.
+  const packed = T.MathUtils.smoothstep(hit, 2, 6.5)
+  const cost = (s) => {
+    const cut = s.y + (s.x - centre) ** 2 / radius
+    const core = 500 - Math.hypot(s.x - 370, (500 - s.y) * 0.45)
+    return mix(cut, core, packed) + (8 - 5 * packed) * Math.sin(s.x * 0.1)
+  }
   live.sort((a, b) => cost(a) - cost(b))
   const broken = live.slice(0, count)
   for (const cell of broken) cell.gone = true
@@ -1677,12 +1698,12 @@ const tableY = 572
 // the palm seeds. Reserve wet patches outside the foot (x 330–474,
 // down to y 587). Each entry gives projected x, depth, sample and spread.
 const toppingLandings = {
-  1: [[289, 33, 0, 0.92], [504, 66, 4, 0.48]],
-  2: [[346, 103, 2, 0.66], [537, 12, 1, 0.54], [263, 59, 5, 0.5]],
-  5: [[477, 91, 7, 0.95]],
-  6: [[309, 66, 6, 0.79], [511, 28, 2, 0.69]],
-  7: [[404, 88, 8, 0.9], [273, 97, 3, 0.62]],
-  8: [[373, 81, 1, 0.65], [440, 110, 0, 0.48], [550, 76, 3, 0.78]],
+  1: [[289, 14, 0, 0.92], [505, 44, 4, 0.48]],
+  2: [[315, 130, 2, 0.66], [543, 80, 1, 0.54], [271, 81, 5, 0.5]],
+  5: [[476, 97, 7, 0.89]],
+  6: [[315, 52, 6, 0.76], [491, 12, 2, 0.69]],
+  7: [[368, 108, 8, 0.96], [293, 92, 3, 0.62]],
+  8: [[342, 86, 1, 0.65], [413, 78, 0, 0.48], [496, 121, 3, 0.78]],
 }
 
 function spillTopping(s, [x, z, topping, pool], shape) {
@@ -1713,6 +1734,8 @@ function spillTopping(s, [x, z, topping, pool], shape) {
   s.restAngle = tilt - axis
   const support = Math.hypot(rx * Math.sin(tilt), ry * Math.cos(tilt))
   s.foot = support * 0.85 * (topping >= 6 ? 0.88 : 1) * s.radius / 8
+  // A tilted fruit touches the table to one side of its centre.
+  s.contactX = (rx ** 2 - ry ** 2) * Math.sin(tilt) * Math.cos(tilt) / support * s.radius / 8
 }
 
 function updatePiece(s, dt) {
@@ -1737,63 +1760,77 @@ function updatePiece(s, dt) {
     if (s.topping >= 0 && s.bounces === 1) {
       const turn = s.angle - s.restAngle
       const offset = 0.5 * Math.atan2(Math.sin(2 * turn), Math.cos(2 * turn))
-      s.impact = { ...s.position, time: s.age, angle: s.angle, offset }
+      s.impact = { ...s.position, time: s.age, angle: s.angle, offset, stain: syrupOutline(s) }
       s.velocity.multiplyScalar(s.topping >= 6 ? 0.24 : 0.33)
     }
   }
 }
 
+// Build the meniscus once per landing. Surface tension rounds the
+// lobes and a thin tongue follows the direction of the initial skid.
+function syrupOutline(s) {
+  const phase = s.radius * 7 + s.topping
+  const skid = clamp(s.velocity.x / 70, -1, 1)
+  const points = []
+  for (let i = 0; i < 32; i++) {
+    const a = (tau * i) / 32
+    const r = 1 + 0.21 * Math.sin(3 * a + phase) + 0.15 * Math.cos(5 * a - phase) +
+      0.09 * Math.cos(11 * a + phase)
+    const tail = Math.max(0, Math.cos(a) * Math.sign(skid)) ** 16 * skid
+    points.push([2.35 * r * Math.cos(a) + 1.4 * tail, 1.33 * r * Math.sin(a)])
+  }
+  const path = new Path2D()
+  for (let i = 0; i <= points.length; i++) {
+    const [x, y] = points[i % points.length]
+    const [nx, ny] = points[(i + 1) % points.length]
+    if (i === 0) path.moveTo((x + nx) / 2, (y + ny) / 2)
+    else path.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2)
+  }
+  path.closePath()
+  return path
+}
+
+const syrupPools = [
+  [1.12, 0.37, 0.14, '#930424'],
+  [1.26, 0.18, -0.17, '#9c4919'],
+  [0.55, 0.22, 0.04, '#682535'],
+  [0.84, 0.34, 0.22, '#f3bf88'],
+  [1, 0.29, 0.11, '#cf6d1f'],
+  [1.08, 0.31, -0.12, '#df9a42'],
+  [1.3, 0.49, -0.15, '#daa765'],
+  [1.43, 0.38, 0.12, '#c0603d'],
+  [1, 0.6, -0.04, '#d59f73'],
+]
+
 function syrupStain(c, s) {
-  const { x, y, z, time } = s.impact
+  const { x, y, z, time, stain } = s.impact
   const zoom = focalLength / (focalLength - z)
   const spread = zoom * s.radius * s.pool * mix(0.45, 1, T.MathUtils.smoothstep(s.age - time, 0, 0.14))
+  const [width, depth, angle, tint] = syrupPools[s.topping]
   c.save()
   c.translate(400 + (x - 400) * zoom, 400 + (y + s.foot - 400) * zoom)
-  // A broad rose pool on the lit side, a thin tea-coloured skid, a
-  // small wet contact mark and a splash of milk on the shaded side.
-  const [width, depth, angle, tint, opacity] = [
-    [1.12, 0.37, 0.14, '#930424', 0.75],
-    [1.26, 0.18, -0.17, '#9c4919', 0.52],
-    [0.55, 0.22, 0.04, '#682535', 0.64],
-    [0.84, 0.34, 0.22, '#f3bf88', 0.62],
-    [1, 0.29, 0.11, '#cf6d1f', 0.46],
-    [1.08, 0.31, -0.12, '#df9a42', 0.54],
-    [1.2, 0.42, -0.15, '#daa765', 0.32],
-    [1.36, 0.35, 0.12, '#a74b35', 0.34],
-    [1.24, 0.32, 0.05, '#d59f73', 0.31],
-  ][s.topping]
   c.rotate(angle)
   c.scale(spread * width, spread * depth)
-  c.rotate(s.topping * 2.8)
-  c.save()
-  c.beginPath()
-  c.moveTo(2.5, 0)
-  c.bezierCurveTo(2.3, 1.35, 1.5, 1.15, 0.9, 1.64)
-  c.bezierCurveTo(-0.5, 2.33, -2.24, 1.5, -2.66, 0.3)
-  c.bezierCurveTo(-2.97, -0.96, -1.1, -1.68, -0.1, -1.3)
-  c.bezierCurveTo(0.76, -1.18, 2.65, -1.55, 2.5, 0)
-  c.clip()
-  c.globalAlpha = opacity
-  const unit = art.empty.width / 800
-  c.drawImage(art.empty, 374 * unit, 488 * unit, 58 * unit, 17 * unit, -3, -2, 6, 4)
-  const glaze = c.createRadialGradient(0, 0, 0.4, 0, 0, 2.6)
-  glaze.addColorStop(0, '#310412ef')
-  glaze.addColorStop(0.76, tint + 'a8')
-  glaze.addColorStop(1, tint + 'ef')
+  // Let the real laminate and its reflections show through the syrup.
+  const glaze = c.createRadialGradient(0, 0, 0.3, 0, 0, 3.5)
+  glaze.addColorStop(0, '#260912b3')
+  glaze.addColorStop(0.48, tint + (s.topping >= 6 ? '46' : '8c'))
+  glaze.addColorStop(1, tint + '00')
   c.fillStyle = glaze
-  c.fillRect(-3, -2, 6, 4)
-  c.strokeStyle = '#ffe7b5bd'
-  c.lineWidth = 0.15
-  c.setLineDash([0.7, 0.22, 0.14, 3.6])
-  c.stroke()
-  c.restore()
-  for (let i = 0; i < 7 - (s.topping % 4); i++) {
+  c.fill(stain)
+  c.lineCap = 'round'
+  c.strokeStyle = '#ffe7b5b3'
+  c.lineWidth = 0.09
+  c.setLineDash([0.36, 0.29, 0.08, 3.2])
+  c.lineDashOffset = s.radius * 3
+  c.stroke(stain)
+  for (let i = 0; i < 5 - (s.topping % 4); i++) {
     const a = i * 2.4 + s.topping * 0.87
-    const r = 2.7 + Math.sin(i * 12.1 + s.topping) * 1.1
+    const r = 2.7 + Math.sin(i * 12.1 + s.topping) * 0.8
     const dx = Math.cos(a) * r
     const dy = Math.sin(a) * r
-    oval(c, dx, dy, 0.48 - i * 0.05, 0.21, tint + 'af', a)
-    oval(c, dx, dy - 0.09, 0.09, 0.06, '#fff3cfbb')
+    oval(c, dx, dy, 0.26 - i * 0.04, 0.17, tint + '87', a)
+    oval(c, dx, dy - 0.09, 0.07, 0.045, '#fff3cfd9')
   }
   c.restore()
 }
@@ -1817,6 +1854,20 @@ function drawTopping(c, s, food, blur, reflection = false) {
   c.rotate(-tilt - 0.48)
   const shine = 0.5 + 0.5 * Math.cos(2 * tilt + s.radius)
   const sunlight = clamp((390 - s.position.x) / 106)
+  if (s.topping >= 6) {
+    // A broad transmitted glow inside the palm seed, with a sharper
+    // caustic at the bottom and a pair of small window reflections.
+    const pulp = c.createRadialGradient(-0.1, -0.45, 0, 0, 0, 0.96)
+    pulp.addColorStop(0, '#fff6c885')
+    pulp.addColorStop(0.46, '#ffefbd30')
+    pulp.addColorStop(0.83, '#47696026')
+    pulp.addColorStop(1, '#52292200')
+    oval(c, 0, 0, 1, 1, pulp)
+    oval(c, 0.06, 0.72, 0.32, 0.073, '#ffdf9f92', -0.21)
+    oval(c, -0.12, -0.59, 0.1 + 0.12 * shine, 0.074, '#fffef7ed', -0.27)
+    oval(c, 0.14, -0.66, 0.055, 0.041, '#fff9e7dd')
+    return
+  }
   if (s.topping >= 4) {
     // The window stays above the kernel even if the sample turns over.
     const light = c.createLinearGradient(0, -0.9, 0, 0.9)
@@ -1883,7 +1934,7 @@ function contactShadow(c, piece, food) {
   const radius = width * (topping ? 2.1 + height * 0.024 : 1.3 + height * 0.018)
   const tableX = 400 + (x - 400) * zoom
   const floor = 400 + (tableY - 400 + foot) * zoom
-  if (floor < 589 && Math.abs(tableX - 400) < 91) return
+  if (floor < 589 && Math.abs(tableX - 400) < 84) return
   c.save()
   c.translate(tableX, floor)
   c.scale(zoom, zoom)
@@ -1892,11 +1943,23 @@ function contactShadow(c, piece, food) {
   if (topping && height < 24) {
     c.save()
     c.globalAlpha *= 1 - height / 24
-    oval(c, 0, -0.45, width, piece.radius * 0.24, '#1a080add')
-    c.globalAlpha *= seed ? 0.49 : 0.36
-    c.scale(1, -0.62)
+    c.globalAlpha *= seed ? 0.27 : 0.29
+    c.scale(1, -0.49)
     c.translate(0, -foot - height)
-    drawTopping(c, piece, food, 3, true)
+    drawTopping(c, piece, food, 2, true)
+    c.restore()
+    // The darkest part is tucked under the low end of the fruit.
+    // Feather it into the reflection on both sides of the contact.
+    c.save()
+    c.translate(piece.contactX, -0.45)
+    c.scale(width * 1.23, piece.radius * 0.39)
+    const contact = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+    contact.addColorStop(0, '#0b0104fa')
+    contact.addColorStop(0.45, '#230b0cba')
+    contact.addColorStop(1, '#350f0800')
+    c.globalAlpha *= (1 - height / 24) ** 2
+    c.fillStyle = contact
+    c.fillRect(-1, -1, 2, 2)
     c.restore()
   }
   c.translate(height * 0.23 + (topping ? 4 : 0), 0)
@@ -2219,7 +2282,7 @@ export function ice() {
     // Follow the sinking crown just enough to keep the wet table in
     // frame on wide screens as the camera pushes in.
     const slide = hits ? hits - Math.exp(-elapsed * 6) : 0
-    const lift = 2.2 * Math.cos(t * 1.7) + kick * 7 * Math.cos(32 * elapsed) - slide * clamp(w / h - 0.7)
+    const lift = 2.2 * Math.cos(t * 1.7) + kick * 7 * Math.cos(32 * elapsed) - 2.5 * slide * clamp(w / h - 0.7)
     const px = 400 + (x - w / 2) / zoom - pan
     const py = 400 + (y - h / 2) / zoom - lift
     const onIce = Math.hypot((px - 400) * 1.08, py - 385) < 171

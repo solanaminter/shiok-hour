@@ -60,7 +60,7 @@ export const scenes = [
     tag: 'A whole island in your morning cup.',
     verb: 'Dive in',
     create: kopi,
-    art: ['kopi', 'hawker', 'city'],
+    art: ['kopi', 'crema', 'hawker', 'city', 'strait', 'kopiGalaxy'],
   },
   {
     title: 'Piece by|Piece',
@@ -76,7 +76,7 @@ export const scenes = [
     tag: 'Eight swipes. One mountain of ice kacang.',
     verb: 'Break the ice',
     create: ice,
-    art: ['ice', 'empty'],
+    art: ['ice', 'empty', 'granita'],
   },
   {
     title: 'Off to|Ubin',

@@ -88,79 +88,94 @@ function complexion(head) {
 
 function eyes(head) {
   const eye = new Surface()
-  const inner = 12, span = 41, lower = -8, upper = 11
-  const line = (u) => 4.5 + 2.6 * u
-  const arch = (u) => sin(PI * u) ** 0.76
+  const inner = 11, span = 42, lower = -8.8, upper = 12.6
+  const line = (u) => 4.3 + 2.8 * u
+  const arch = (u) => sin(PI * u) ** 0.67
+  const lid = (s, u, height) => {
+    const x = inner + u * span
+    const y = line(u) + arch(u) * height
+    return [s * x, y, face(x, y) - 1.4 - sin(PI * u) * (4.8 - 0.022 * height ** 2)]
+  }
   for (const s of sides) {
-    const lid = (u, height) => {
-      const x = inner + u * span
-      const y = line(u) + arch(u) * height
-      return [s * x, y, face(x, y) - 1.4 - sin(PI * u) * (5 - 0.03 * height ** 2)]
-    }
-    eye.grid('#fff6e6', 24, 8, (u, v) => [
-      ...lid(u, blend(lower, upper, v)), 1 - 0.33 * v ** 3,
+    eye.grid('#fff3df', 28, 10, (u, v) => [
+      ...lid(s, u, blend(lower, upper, v)), 0.78 + 0.22 * arch(u) - 0.43 * v ** 3,
     ])
-    // Keep the dark limbal ring and the pupil legible when the entire eye
-    // spans just five pixels. Warm reflected light gathers below the pupil.
-    const radii = [0, 5.8, 6.7, 9.6, 10.4, 11.9]
-    eye.grid('#1d1018', 32, radii.length - 1, (u, v, i, j) => {
+    // A deep limbal ring and a warm crescent beneath the pupil still read
+    // when the entire eye spans just five pixels.
+    const radii = [0, 6.8, 7.6, 10.4, 11.6, 13.2]
+    const iris = (x, y) => {
+      const u = (x - inner) / span
+      const height = (y - line(u)) / arch(u)
+      return lid(s, u, Math.max(lower, Math.min(upper, height)))
+    }
+    eye.grid('#1f111a', 36, radii.length - 1, (u, v, i, j) => {
       const radius = radii[j]
-      const x = 32 + radius * cos(u * TAU)
-      const f = (x - inner) / span
-      const y = 7.1 + radius * sin(u * TAU)
-      const height = (y - line(f)) / arch(f)
-      const [px, py, pz] = lid(f, Math.max(lower, Math.min(upper, height)))
-      const iris = j === 2 || j === 3
-      const light = smooth(6 - y, 0, 9)
-      const amber = 0x502427 + Math.round(light * 90) * 65536 + Math.round(light * 52) * 256
-      return [px, py, pz - 0.65, 1, iris ? amber : null]
+      const x = 31.6 + radius * cos(u * TAU)
+      const y = 7.8 + radius * sin(u * TAU)
+      const [px, py, pz] = iris(x, y)
+      const light = smooth(8 - y, 0, 11)
+      const amber = 0x472022 + Math.round(light * 136) * 65536 + Math.round(light * 80) * 256
+      return [px, py, pz - 0.7, 1, j === 2 || j === 3 ? amber : null]
     }, true)
-    // Follow the lid to the outer corner, then flick the lash outwards.
-    eye.grid('#21121a', 24, 3, (u, v) => {
-      const [x, y, z] = lid(u, upper)
-      const wing = v * u ** 9
+    // Paint the sky reflections directly onto the curved cornea.
+    const glint = (color, x, y, radius) => {
+      eye.grid(color, 14, 2, (u, v) => {
+        const [px, py, pz] = iris(31.6 + s * x + radius * v * cos(u * TAU), y + radius * v * sin(u * TAU))
+        return [px, py, pz - 1.4]
+      }, true)
+    }
+    glint('#fffee9', 4.6, 11.3, 3.1)
+    glint('#ffe49b', -5.8, 2.6, 1.5)
+  }
+
+  const lashes = eye.points.length / 3
+  const lidCurve = []
+  for (const s of sides) {
+    // Follow the lid to the outer corner, then taper the lash into a flick.
+    eye.grid('#25141c', 28, 3, (u, v) => {
+      const [x, y, z] = lid(s, u, upper)
+      lidCurve.push(arch(u))
+      const wing = v * u ** 8
       const tip = x + s * 5 * wing
-      const top = y + (v - 0.24) * (0.4 + 5.4 * arch(u)) + 4 * wing
-      return [tip, top, z - 1 + face(tip, top) - face(x, y)]
+      const top = y + (v - 0.32) * (0.5 + (4.2 + 3.6 * u) * arch(u)) + 5 * wing
+      return [tip, top, z - 1.8 + face(tip, top) - face(x, y)]
     })
-    eye.grid('#7e3f35', 24, 2, (u, v) => {
-      const [x, y, z] = lid(u, lower)
-      return [x, y - v * 1.4 * arch(u), z - 0.4]
-    })
-    eye.grid('#a55b47', 24, 2, (u, v) => {
+    eye.grid('#aa5c48', 24, 2, (u, v) => {
+      lidCurve.push(arch(u))
       const x = s * (inner + u * span)
-      const y = line(u) + arch(u) * (19 + 1.2 * v)
+      const y = line(u) + arch(u) * (20.8 + 1.2 * v)
       return [x, y, face(x, y) - 0.9]
     })
-    const [x, y, z] = lid(0.49 + s * 0.103, 5.2)
-    eye.bead('#fffce7', x, y, z - 1.5, 2.35, 2.35, 1.5, 10)
-    const [x2, y2, z2] = lid(0.49 - s * 0.122, -4)
-    eye.bead('#ffda8c', x2, y2, z2 - 1.2, 1, 1, 1, 6)
   }
-  // Matte paint keeps direct sun from washing out the pupils and catchlights.
-  const open = eye.finish(head, 'Eyes and lashes', 0.92, 0, 0)
-  const wink = deform(open)
-  const closed = new Surface()
+  const rim = eye.points.length / 3
   for (const s of sides) {
-    closed.grid('#301922', 24, 2, (u, v) => {
-      const x = s * (inner + u * (span + 4))
-      const y = line(u) - 4 * sin(PI * u) + v * (1 + 2.7 * arch(u))
-      return [x, y, face(x, y) - 1.4]
+    eye.grid('#7e3f35', 28, 2, (u, v) => {
+      lidCurve.push(arch(u))
+      const [x, y, z] = lid(s, u, lower)
+      return [x, y - v * 1.7 * arch(u), z - 0.9]
     })
   }
-  const lash = closed.finish(head, 'Closed lids', 0.92, 0, 0)
-  lash.visible = false
+  const wink = deform(eye.finish(head, 'Eyes and lashes', 0.92, 0, 0))
   let previous = 0
   return (t) => {
-    const blink = bell((t + 1.2) % 4.1 - 2.1, 0.064)
+    const blink = Math.min(1, 1.1 * bell((t + 1.2) % 4.1 - 2.1, 0.068))
     if (!previous && blink < 0.001) return
     previous = blink < 0.001 ? 0 : blink
-    lash.visible = previous > 0.78
-    open.visible = !lash.visible
-    if (!open.visible) return
+    // Slide the lids over a round iris. Clip the paint to their moving edges
+    // so neither the pupil nor its highlights squash during a blink.
+    const top = blend(upper, -3, previous)
+    const bottom = blend(lower, -3, previous)
     wink((x, y, z, p, i) => {
-      const u = (abs(x) - inner) / span
-      p.setXYZ(i, x, blend(y, line(u) - 2.5 * sin(PI * u), previous), z + previous * 1.8)
+      if (i >= lashes) {
+        const a = lidCurve[i - lashes]
+        const shift = i < rim ? top - upper : bottom - lower
+        p.setXYZ(i, x, y + shift * a, z - previous * a * 2.8)
+      } else {
+        const u = (abs(x) - inner) / span
+        const a = arch(u)
+        const height = Math.max(bottom * a, Math.min(top * a, y - line(u)))
+        p.setXYZ(i, x, line(u) + height, z)
+      }
     })
   }
 }

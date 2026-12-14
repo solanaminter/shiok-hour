@@ -1,5 +1,5 @@
 import { Quaternion } from './vendor/three.module.min.js'
-import { Surface, V, group, smooth, deform, sides } from './cyclist-surface.js'
+import { Surface, V, group, profile, smooth, deform, sides } from './cyclist-surface.js'
 import { grip } from './cyclist-bicycle.js'
 
 const { sin, cos, PI } = Math
@@ -109,23 +109,42 @@ export function leg(root, side) {
 function hand(root, side) {
   const palm = group(root, 'Grip')
   const fingers = new Surface()
-  fingers.loft(skin, [[-10, 24, 17, 22, 0.67], [2, 34, 23, 18, 0.8],
-    [18, 39, 36, 11, 1], [31, 38, 39, 12, 1], [39, 28, 27, 13, 1],
-    [43, 15, 17, 15, 0.87], [43, 0, 0, 16, 1]], 18, 0.75)
-  fingers.tube(skin, [[0, 17, 61, 26, 22], [0, 17, 31, 33, 22],
-    [0, 23, 10, 37, 19]], null, 5, 12)
+  // Sweep the heel of the hand from the wrist over the leather grip.
+  fingers.loft(skin, [[-65, 23, 19, 23, 0.85], [-50, 27, 22, 19, 1],
+    [-34, 33, 23, 16, 1], [-22, 37, 21, 17, 1], [-12, 39, 14, 24, 1],
+    [0, 39, 11, 27, 0.96], [12, 35, 9, 27, 0.95], [19, 28, 5, 23, 0.85],
+    [20, 0, 0, 21, 0.78]], 24, 0.76, (x, z, y, a, t, k) => {
+      const knuckles = smooth(z, -26, 9)
+      const slope = side * x / 39
+      return [x, y - knuckles * (2 * slope + 2 * slope ** 2), -z + knuckles * 5 * slope, k]
+    })
   for (let i = 0; i < 4; i++) {
-    const x = side * (i * 18 - 26)
-    const r = [9.5, 10, 9.5, 8][i]
-    const reach = [31, 33, 29, 23][i]
-    fingers.tube(skin, [[x, 27, 4, r + 2], [x, 26, -16, r + 1],
-      [x, 13, -reach, r], [x, -6, -reach + 2, r - 0.5],
-      [x - side, -19, -14, r - 1], [x - 2 * side, -21, -5, 0.5]], null, 11, 8)
-    fingers.bead('#da9b79', x, 27, -15, r, r, r, 6)
+    const x = [-28, -9, 10, 27][i]
+    const r = [9.8, 10, 9.5, 8.5][i]
+    const reach = [28, 29, 27, 25][i]
+    const lift = [0, 1, -1, -3][i]
+    const bend = [-20, -22, -20, -16][i]
+    // Y, Z, section angle, radius and shade along each curling finger.
+    const curl = [[25, 14, 0, r, 0.96], [28 + lift, -4, 0.12, r + 1.4, 1],
+      [25 + lift, 10 - reach, 0.5, r, 1.03], [13 + lift, -reach, 1.25, r + 0.3, 1.1],
+      [8 + lift, -reach, 1.6, r - 0.5, 0.89], [-4, 3 - reach, 1.91, r - 0.5, 0.98],
+      [-13, 8 - reach, 2.3, r - 1, 0.8], [bend, -11, 2.8, r - 1.6, 0.69],
+      [-22, 7 - i * 3, PI, 0, 0.52]]
+    let section
+    fingers.grid('#dc9269', 12, 24, (u, t, j) => {
+      if (!j) section = profile(curl, t)
+      const [y, z, angle, radius, tint] = section
+      const flank = cos(2 * PI * u)
+      const depth = radius * sin(2 * PI * u)
+      const shade = tint * (1 - 0.48 * flank ** 4)
+      return [side * (x + radius * flank - 3 * t * t), y + depth * cos(angle),
+        z - depth * sin(angle), shade]
+    }, true)
   }
-  fingers.tube(skin, [[-22 * side, 14, 29, 15], [-37 * side, 2, 23, 14],
-    [-40 * side, -17, 10, 11], [-39 * side, -21, -6, 9], [-38 * side, -18, -12, 2]], null, 10, 8)
-  fingers.finish(palm, 'Fingers', 0.58)
+  fingers.tube(skin, [[-19 * side, 18, 34, 14], [-32 * side, 9, 24, 15],
+    [-41 * side, -4, 18, 12], [-42 * side, -16, 11, 11], [-40 * side, -22, 0, 10],
+    [-38 * side, -21, -10, 7], [-37 * side, -20, -13, 0]], null, 18, 12)
+  fingers.finish(palm, 'Fingers', 0.78, 0, 0)
   return palm
 }
 

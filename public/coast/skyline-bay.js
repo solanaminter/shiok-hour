@@ -225,15 +225,39 @@ function skyPark(build, walls, at, rotation, foliage, random) {
 }
 
 // Fan-shaped roof petals on the waterfront, with a dark recessed skylight.
-function museum(build, at) {
+function museum(build, walls, foliage, at) {
   const center = at(-23, 0, 11)
   const point = (angle, radius, y) =>
     center.clone().add(vec(radius * Math.sin(angle), y, radius * Math.cos(angle)))
-  for (let i = 0; i < 4; i++) {
-    const radius = 7.3 - i * 0.27
-    build.add('disc', i === 3 ? pearl : '#827969', point(0, 0, 0.54 + i * 0.29), [radius, 0.3, radius])
+  const random = randomSequence(378)
+  // A shaded glass drum, reflecting pool and timber walk wrap the lotus.
+  build.add('disc', '#574c41', point(0, 0, 0.1), [7.5, 1.42, 7.5])
+  build.add('disc', bronze, point(0, 0, 0.85), [7.54, 0.12, 7.54])
+  build.add('disc', '#467676', point(0, 0, 0.93), [6.49, 0.1, 6.49])
+  build.add('disc', pearl, point(0, 0, 1.02), [3.1, 0.2, 3.1])
+  for (let i = 0; i < 64; i++) {
+    const a = (i * tau) / 64
+    const b = a + tau / 64
+    walls.quad(
+      point(a, 2.5, 1.1),
+      point(b, 2.5, 1.1),
+      point(b, 2.5, 2.8),
+      point(a, 2.5, 2.8),
+      seaGlass,
+      a * 2.5,
+    )
+    build.link(bronze, point(a, 2.51, 1.1), point(a, 2.51, 2.8), 0.032, 'wire')
+    build.link(pearl, point(a, 7.42, 1.23), point(b, 7.42, 1.23), 0.032, 'wire')
+    build.link(basalt, point(a, 7.42, 0.9), point(a, 7.42, 1.23), 0.026, 'wire')
+    if (i % 4 === 0) build.link(ivory, point(a, 2.56, 1.1), point(a, 3.48, 3.09), 0.09)
+    if (Math.cos(4 * a) < 0.2) {
+      const width = 0.8 + random() * 1.1
+      foliage.bush(point(a, 6.1, 1.2), width, 0.44 + random() * 0.91, 0.93)
+      foliage.vine(point(a, 7.55, 0.95), width * 0.7, 0.36 + random() * 0.69, 1.06)
+    }
+    const radius = 0.41 + random() * 0.79
+    build.add('stone', '#97816c', point(a, 7.5, 0.06), [radius, radius * 0.55, radius], yaw(b))
   }
-  build.add('disc', basalt, point(0, 0, 2.47), [2.41, 2.15, 2.41])
   for (let i = 0; i < 10; i++) {
     const angle = (tau * i) / 10
     const height = 5.4 + 2.7 * Math.cos(angle + 0.6) ** 2
@@ -265,16 +289,20 @@ function museum(build, at) {
   }
 }
 
-export function marina(scene, mats, foliage) {
+export function marina(scene, mats, foliage, crag) {
   const random = randomSequence(4632)
-  const build = { ...builder(mats.alloy), skin: panels(mats.alloy) }
+  const shapes = {
+    stone: [crag, mats.rock],
+    disc: [new T.CylinderGeometry(1, 1, 1, 80), mats.alloy],
+  }
+  const build = { ...builder(mats.alloy, shapes), skin: panels(mats.alloy) }
   const walls = panels(mats.glass)
   const rotation = yaw(-0.27)
   const origin = vec(78, 0, -73)
   const at = (x, y, z) => vec(x, y, z).applyQuaternion(rotation).add(origin)
   for (const x of [-15, 0, 15]) hotel(build, walls, x, at, rotation)
   skyPark(build, walls, at, rotation, foliage, random)
-  museum(build, at)
+  museum(build, walls, foliage, at)
   build.add('disc', '#968575', at(0, -0.58, 0), [37, 2.58, 18.5], rotation)
   build.add('disc', '#384f37', at(0, 0.74, 0), [36.8, 0.17, 18.3], rotation)
   // Low retail podium with folded roof fins stepping down to the promenade.
@@ -292,17 +320,25 @@ export function marina(scene, mats, foliage) {
     const r = random() * 0.15 + 0.81
     const x = Math.sin(a) * 36 * r,
       z = Math.cos(a) * 18 * r
-    if (x < -17 && z > 5) continue
-    foliage.bush(at(x, 1.55, z), 2.5 + random() * 2.5, 2 + random() * 2, 0.83)
+    if (Math.hypot(x + 23, z - 11) < 8) continue
+    foliage.bush(at(x, 1.32, z), 1.5 + random() * 3, 1 + random() * 2.7, 0.84)
   }
   // Low planted terraces soften the sea wall below the promenade.
-  for (let i = 0; i < 146; i++) {
-    const a = tau * i / 146
-    const x = Math.sin(a) * 36.7
-    const z = Math.cos(a) * 18.2
-    const size = 1.3 + random() * 1.7
-    build.add('stone', '#726657', at(x, 0.05, z), [size, 0.58, size], yaw(a))
-    if (random() < 0.63) foliage.bush(at(x, 0.65, z), size, size * 0.45, 0.8)
+  for (let i = 0; i < 232; i++) {
+    const a = (tau * i) / 232
+    const offset = 0.46 * Math.sin(17 * a) + random() * 0.56
+    const x = Math.sin(a) * (36.9 + offset)
+    const z = Math.cos(a) * (18.4 + offset)
+    if (Math.hypot(x + 23, z - 11) < 7.4) continue
+    const size = 0.68 + random() * 1.13
+    build.add('stone', '#968678', at(x, 0.18, z), [size, size * 0.59, size * 0.86], yaw(a * 17))
+    if (random() < 0.82)
+      foliage.bush(at(x, 0.73, z), size * 1.62, size * 0.87, 0.87 + 0.27 * random())
+    if (random() < 0.53) {
+      const r = random() * 0.68 + 0.43
+      const p = at(x + Math.sin(a) * size, 0.04, z + Math.cos(a) * size)
+      build.add('stone', '#756a5c', p, [r, r * 0.66, r], yaw(i))
+    }
   }
   build.finish(scene)
   build.skin.finish(scene)

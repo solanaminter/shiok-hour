@@ -8,6 +8,7 @@ export { builder }
 
 function headlands(scene, mats, foliage, crag) {
   const random = randomSequence(538)
+  const grove = randomSequence(182)
   const land = panels(mats.rock)
   const shoals = builder(mats.rock, { stone: [crag, mats.rock] })
   for (let row = 0; row < 3; row++) {
@@ -29,10 +30,21 @@ function headlands(scene, mats, foliage, crag) {
       if (row === 0) {
         // Low thickets leave windows onto the warm stone waterline.
         const root = point(a, false)
+        const neighbor = point(b, false)
         for (let j = 0; j < 3; j++) {
           const spot = root.clone().lerp(tree, (j + random()) * 0.31)
+          spot.lerp(neighbor, grove() * 0.38)
           const size = 1.3 + 4.7 * random() * (0.7 + 0.3 * Math.sin(a * 32))
-          foliage.bush(spot, size * 2.55, size, 0.73 + random() * 0.4)
+          const light = 0.73 + random() * 0.4
+          const width = size * (1.1 + grove() * 1.5)
+          if (grove() < 0.22) continue
+          spot.y += size * grove() * 0.22
+          foliage.bush(spot, width, size * (0.74 + grove()), light)
+          for (let k = 0; k < 3; k++) {
+            const crown = spot.clone().lerp(neighbor, grove() * 0.62)
+            crown.y += (grove() - 0.24) * size * 0.52
+            foliage.bush(crown, width * (0.36 + grove() * 0.57), size * 0.84, light * 0.82)
+          }
         }
         const radius = 0.85 + 2.65 * random()
         shoals.add('stone', '#91816d', root, [radius, radius * 0.57, radius], yaw(a * 29))
@@ -123,10 +135,11 @@ function promenade(scene, mats) {
           else wet = mid
         }
         const rim = ground(frame, side * dry)
-        const radius = 0.38 + shore() * 0.77
-        build.add('crag', '#947968', rim, [radius, radius * 0.61, radius * 1.3], yaw(i * 6.7))
+        const radius = 0.32 + shore() ** 2 * 0.93
+        rim.addScaledVector(frame.tangent, shore() * 1.42 - 0.71)
+        build.add('crag', '#947968', rim, [radius, radius * 0.55, radius * 1.3], yaw(i * 6.7))
         // Bank stones sit in uneven groups, with the tallest side buried.
-        if (exposed) {
+        if (exposed || Math.cos(i * 0.77) > -0.13) {
           for (let j = 0; j < 3; j++) {
             const rise = ground(frame, side * (dry - shore() * 0.72))
             rise.addScaledVector(frame.tangent, shore() * 2.3 - 1.15)
@@ -165,7 +178,7 @@ export function structures(scene) {
   const foliage = greenery(mats)
   const crag = granite()
   skyline(scene, mats)
-  marina(scene, mats, foliage)
+  marina(scene, mats, foliage, crag)
   foliage.finish(scene)
   const turn = flyer(scene, mats, foliage)
   foliage.finish(scene)

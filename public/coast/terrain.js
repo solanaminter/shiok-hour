@@ -232,17 +232,16 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
           gl_Position=vec4(0.,0.,2.,1.);return;
         }
         vUv=uv;
-        if (limit==74.) {
-          float roll=sin(8.3*base.x-2.9*base.z);
-          vUv.x+=.083*roll*uv.y;
-          vUv.y+=.14*roll*(uv.x-.5);
-        }
         float fade=1.-smoothstep(limit*.76,limit,dist);
         float size=params.x*fade*smoothstep(.48,1.85,dist);
         float gust=.083*sin(base.z*.83+base.x*.34+time*1.65)+.017*sin(time*3.+base.x);
         vec3 across=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
-        vec3 p=base+across*size*((uv.x-anchor)*params.y+gust*uv.y*uv.y*min(1.,2./params.x));
-        p.y+=size*uv.y;
+        // Tilt the whole plant around its root so the outer petals stay intact.
+        float tilt=limit==74. ? .18*sin(8.3*base.x-2.9*base.z) : 0.;
+        vec2 local=vec2((uv.x-anchor)*params.y,uv.y);
+        local=mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*local;
+        vec3 p=base+across*size*(local.x+gust*uv.y*uv.y*min(1.,2./params.x));
+        p.y+=size*local.y;
         lum=params.z*(.48+.76*uv.y);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
@@ -252,7 +251,6 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
       varying float dist,lum;
       ${haze}
       void main(){
-        if(any(lessThan(vUv,vec2(0.)))||any(greaterThan(vUv,vec2(1.))))discard;
         vec4 sampleColor=texture2D(picture,vUv);
         float fringe=.09+.105*abs(vUv.x-.5)+.046*sin(21.*vUv.x);
         if(sampleColor.a*smoothstep(.0,fringe,vUv.y)<.46)discard;
@@ -396,6 +394,17 @@ export function terrain(scene, art, time, projection) {
       new T.Vector3(80 + Math.sin(a) * r, 0.28, Math.cos(a) * r - 25),
       6 + random() * 12,
     )
+  }
+  // Frame the museum with rain trees on the western point of the promenade.
+  for (const [x, z, height] of [
+    [46, -81, 7.7],
+    [45, -78, 4.8],
+    [48, -73, 6.1],
+    [47, -76, 3.5],
+    [65, -61, 4.2],
+    [69, -62, 4.9],
+  ]) {
+    plant('tree', new T.Vector3(x, 0.86, z), height)
   }
   for (const [x, z, y, r] of [
     [9, -111, 46, 20],

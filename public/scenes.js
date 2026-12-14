@@ -42,7 +42,7 @@ export const scenes = [
     tag: 'A foggy window is a blank page.',
     verb: 'Draw on glass',
     create: monsoon,
-    art: ['rain'],
+    art: ['rain', 'tiong', 'bus33'],
     music: 'dusk',
     focus: 60,
   },
@@ -52,7 +52,7 @@ export const scenes = [
     tag: 'Something’s tugging on the line.',
     verb: 'Go fishing',
     create: fishing,
-    art: ['jetty', 'chair', 'fish'],
+    art: ['jetty', 'chair', 'fish', 'bedok', 'spray'],
   },
   {
     title: 'Kopi|Cosmos',
@@ -84,7 +84,7 @@ export const scenes = [
     tag: 'Follow five lights across the strait.',
     verb: 'Set sail',
     create: sailing,
-    art: ['sea', 'boat'],
+    art: ['sea', 'boat', 'ubin', 'lightBuoy', 'whale', 'spray'],
   },
   {
     title: 'Nine|Lives',

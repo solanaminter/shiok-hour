@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js'
 import { at } from './course.js'
-import { terrain } from './terrain.js'
+import { terrain, trail } from './terrain.js'
 import { atmosphere } from './sky.js'
 import { lens } from './lens.js'
 import { breeze, petals } from './breeze.js'
@@ -18,7 +18,8 @@ export function createWorld() {
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(55, 1, 0.075, 850)
   const time = { value: 0 }
-  const rotate = structures(scene)
+  const route = trail()
+  const rotate = structures(scene, route)
   scene.traverse((object) => object.layers.enable(2))
   const water = atmosphere(scene, art, time)
   const glide = shoal(scene, art['coast/ray.bin'], time)
@@ -33,7 +34,7 @@ export function createWorld() {
     }),
     surroundingsMatrix: new T.Matrix4(),
   }
-  const updateTerrain = terrain(scene, art, time, shadow)
+  const updateTerrain = terrain(scene, art, time, shadow, route)
   const rider = buildCyclist()
   scene.add(rider.root)
   breeze(scene, time, rider.root)

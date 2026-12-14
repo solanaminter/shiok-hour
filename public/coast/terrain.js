@@ -16,7 +16,7 @@ const cross = half
 
 // Sample the exact same triangles for the terrain and the roots. Analytic
 // ground heights can miss the visible surface on steep banks.
-function trail() {
+export function trail() {
   const rows = Array.from({ length: steps + 1 }, (_, i) => {
     const frame = at((length * i) / steps)
     return cross.map((offset) => ground(frame, offset))
@@ -36,7 +36,7 @@ function trail() {
         Math.abs(along - across),
       )
   }
-  return { rows, surface }
+  return { rows, surface, occlusion: roots() }
 }
 
 // A painted occlusion atlas follows the course UVs. The seam repeats with
@@ -237,7 +237,7 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
         float gust=.083*sin(base.z*.83+base.x*.34+time*1.65)+.017*sin(time*3.+base.x);
         vec3 across=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
         // Tilt the whole plant around its root so the outer petals stay intact.
-        float tilt=limit==74. ? .18*sin(8.3*base.x-2.9*base.z) : 0.;
+        float tilt=limit==74. ? .28*sin(8.3*base.x-2.9*base.z) : 0.;
         vec2 local=vec2((uv.x-anchor)*params.y,uv.y);
         local=mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*local;
         vec3 p=base+across*size*(local.x+gust*uv.y*uv.y*min(1.,2./params.x));
@@ -290,8 +290,7 @@ function foliage(scene, image, plants, time, limit, anchor, patches) {
   }
 }
 
-export function terrain(scene, art, time, projection) {
-  const { rows, surface } = trail()
+export function terrain(scene, art, time, projection, { rows, surface, occlusion }) {
   const random = randomSequence(431)
   const kinds = {
     ferns: [],
@@ -304,7 +303,6 @@ export function terrain(scene, art, time, projection) {
     flowers: [],
   }
   const shadows = []
-  const occlusion = roots()
   function plant(kind, pos, height) {
     if (pos.y < 0.24) return
     // Keep an open view of the bay at the first bend after the Flyer.
@@ -325,12 +323,16 @@ export function terrain(scene, art, time, projection) {
       } else if (variation > 0.82) kind = 'coral'
       else if (variation < -0.69) kind = 'flowers'
       else if (pocket < -0.66) kind = variation < 0 ? 'pink' : 'cosmos'
-      height *= 0.93 + 0.25 * Math.sin(pos.x * 7.1 - pos.z * 5.4)
+      // Flower heads break into smaller groups where the meadow thins.
+      const density = Math.sin(pos.x * 3.78 + pos.z * 2.12)
+      if (density < -0.53 && kind !== 'grass') kind = density < -0.85 ? 'coral' : 'ferns'
+      height *= 0.86 + 0.29 * Math.sin(pos.x * 7.1 - pos.z * 5.4) + 0.13 * density
     }
     const scale = art[kind].width / art[kind].height
     const flip = random() > 0.5 ? 1 : -1
     const size = height * (0.72 + random() * 0.55)
-    const sink = kind === 'grass' ? 0.39 : 0.095
+    let sink = kind === 'grass' ? 0.39 : 0.095
+    if (kind === 'tree' && pos.station !== undefined) sink = 0.16
     if (pos.station !== undefined)
       occlusion.shade(pos.station, pos.offset, size * (kind === 'tree' ? 0.17 : 0.69))
     kinds[kind].push([

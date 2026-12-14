@@ -58,7 +58,7 @@ function headlands(scene, mats, foliage, crag) {
   foliage.finish(scene)
 }
 
-function promenade(scene, mats) {
+function promenade(scene, mats, { surface, occlusion }) {
   const random = randomSequence(1982)
   const shapes = {
     crag: [new T.IcosahedronGeometry(1, 2), mats.rock],
@@ -125,43 +125,38 @@ function promenade(scene, mats) {
           }
         } else last = null
         if (i === start + 42 || i === posts) continue
-        // Trace the actual waterline through steep banks, where uniform
-        // lateral samples can skip straight from grass to submerged rock.
+        // Sample the rendered triangles at the final station of each stone.
+        // Translating a sampled point along the tangent lifts it off steep banks.
+        const station = (i * length) / posts
+        function stone(distance, x, size, tint, angle) {
+          const d = T.MathUtils.euclideanModulo(distance, length)
+          const position = surface(d, side * x)
+          position.y -= size * 0.22
+          occlusion.shade(d, side * x, size * 1.6)
+          build.add('crag', tint, position, [size, size * 0.65, size * 1.12], yaw(angle))
+        }
         let dry = 2,
           wet = 24
         for (let step = 0; step < 8; step++) {
           const mid = (dry + wet) / 2
-          if (ground(frame, side * mid).y > 0.1) dry = mid
+          if (surface(station, side * mid).y > 0.1) dry = mid
           else wet = mid
         }
-        const rim = ground(frame, side * dry)
         const radius = 0.32 + shore() ** 2 * 0.93
-        rim.addScaledVector(frame.tangent, shore() * 1.42 - 0.71)
-        build.add('crag', '#947968', rim, [radius, radius * 0.55, radius * 1.3], yaw(i * 6.7))
-        // Bank stones sit in uneven groups, with the tallest side buried.
+        stone(station, dry, radius, '#947968', i * 6.7)
         if (exposed || Math.cos(i * 0.77) > -0.13) {
           for (let j = 0; j < 3; j++) {
-            const rise = ground(frame, side * (dry - shore() * 0.72))
-            rise.addScaledVector(frame.tangent, shore() * 2.3 - 1.15)
-            const r = 0.21 + shore() * 0.65
-            build.add('crag', j ? '#aa9276' : '#797b76', rise, [r, r * 0.7, r * 0.83], yaw(i + j))
+            const d = station + shore() * 2.3 - 1.15
+            const x = dry - shore() * 0.43
+            stone(d, x, 0.21 + shore() * 0.65, j ? '#aa9276' : '#797b76', i + j)
           }
         }
         for (const offset of [5.2, 7, 9, 12, 14, 16, 18]) {
-          const p = ground(frame, (offset + random()) * side)
-          if (Math.abs(p.y) > 0.57 || random() < 0.46) continue
+          const x = offset + random()
+          if (Math.abs(surface(station, side * x).y) > 0.57 || random() < 0.46) continue
           const size = 0.34 + random() * 0.89
-          build.add(
-            'crag',
-            random() > 0.5 ? '#9f927e' : '#75685a',
-            p,
-            [size, size * 0.71, size * 0.89],
-            yaw(i),
-          )
-          if (random() > 0.5) {
-            p.addScaledVector(frame.tangent, size * 1.1)
-            build.add('crag', '#736966', p, [size * 0.51, size * 0.38, size * 0.45], yaw(offset))
-          }
+          stone(station, x, size, random() > 0.5 ? '#9f927e' : '#75685a', i)
+          if (random() > 0.5) stone(station + size * 1.1, x, size * 0.51, '#736966', offset)
         }
       }
     }
@@ -172,7 +167,7 @@ function promenade(scene, mats) {
   }
 }
 
-export function structures(scene) {
+export function structures(scene, route) {
   const time = { value: 0 }
   const mats = materials(scene, time)
   const foliage = greenery(mats)
@@ -188,7 +183,7 @@ export function structures(scene) {
   garden(scene, mats, foliage, crag, vec(-102, 32, 71), 12, 394, falls)
   waterfalls(scene, mats, falls)
   headlands(scene, mats, foliage, crag)
-  promenade(scene, mats)
+  promenade(scene, mats, route)
   return (t) => {
     time.value = t
     turn(t)

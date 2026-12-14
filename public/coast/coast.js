@@ -42,7 +42,7 @@ export function createWorld() {
   const canvas = renderer.domElement
   canvas.setAttribute('aria-hidden', 'true')
 
-  function render({ t, distance, speed, phase, lane, yaw, lean, orbit, lift, w, h }) {
+  function render({ t, distance, speed, phase, lane, yaw, lean, orbit, lift, w, h, pixelBudget }) {
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false)
     time.value = t
     rotate(t)
@@ -71,7 +71,7 @@ export function createWorld() {
       climb * 1.3 +
       0.28 * Math.sin(t * 0.67) +
       lift +
-      0.94 * broadside -
+      1.38 * broadside -
       heading.y * radius * Math.cos(orbit)
     camera.aspect = w / h
     camera.fov = 52 + clamp(speed - 6, 0, 7) + clamp(1.2 - camera.aspect, 0, 0.95) * 24
@@ -81,7 +81,7 @@ export function createWorld() {
     camera.lookAt(target)
     camera.rotateZ(-lean * 0.15)
     updateTerrain(camera, position, road.right)
-    expose()
+    expose(pixelBudget)
   }
   return {
     canvas,
@@ -115,7 +115,7 @@ export function coast() {
     height = 0,
     yaw = 0
   let lastInput = -10
-  let pixelBudget = 1500000,
+  let pixelBudget = 1650000,
     elapsed = 0,
     samples = 0
   function frame({ t, dt, w, h, keys, x, y, held, pressed, hint, c }) {
@@ -176,6 +176,7 @@ export function coast() {
       lean,
       orbit,
       lift,
+      pixelBudget,
       w: Math.round(w * scale),
       h: Math.round(h * scale),
     })

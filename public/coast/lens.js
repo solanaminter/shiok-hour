@@ -1,5 +1,52 @@
 import * as T from './vendor/three.module.min.js'
 
+// Let the same canopy that shades the trail break up sunlight on the
+// rider's clothes. Keep the cool sky and warm ground bounce in the shade.
+function canopyLighting(shadow, contact) {
+  return (shader) => {
+    shader.uniforms.canopy = { value: shadow.surroundings.depthTexture }
+    shader.uniforms.canopyCamera = { value: shadow.surroundingsMatrix }
+    shader.uniforms.contact = { value: contact }
+    shader.vertexShader = `
+      uniform mat4 canopyCamera;
+      varying vec3 sunCoord;
+      ${shader.vertexShader}
+    `.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+       sunCoord=(canopyCamera*modelMatrix*vec4(transformed,1.)).xyz*.5+.5;`,
+    )
+    shader.fragmentShader = `
+      uniform highp sampler2DShadow canopy;
+      uniform mat4 canopyCamera;
+      uniform vec3 contact;
+      varying vec3 sunCoord;
+      ${shader.fragmentShader}
+    `.replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+       float sunlight=0.;
+       for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
+         vec2 offset=vec2(float(x),float(y))*1.65/vec2(textureSize(canopy,0));
+         sunlight+=texture(canopy,sunCoord+vec3(offset,-.00035))/9.;
+       }
+       vec3 transmission=mix(vec3(.16,.22,.36),vec3(1.),sunlight);
+       reflectedLight.directDiffuse*=transmission;
+       reflectedLight.directSpecular*=transmission;
+       // The centre of this light camera tracks the tyre contacts.
+       // Lose warm bounce as the wheels pass through a pool of shade.
+       float bounce=0.;
+       vec3 ground=(canopyCamera*vec4(contact,1.)).xyz*.5+.5;
+       for(int i=0;i<8;i++){
+         float angle=float(i)*2.4;
+         vec2 offset=vec2(cos(angle),sin(angle))*.0014*(1.+float(i));
+         bounce+=texture(canopy,ground+vec3(offset,-.001))*.125;
+       }
+       reflectedLight.indirectDiffuse*=mix(vec3(.52,.69,.9),vec3(1.),bounce);`,
+    )
+  }
+}
+
 // Keep highlights above display white until the last pass. Mobile GPUs without
 // float attachments still get the same depth and colour treatment.
 export function lens(renderer, scene, camera, rider, water, shadow) {
@@ -22,7 +69,11 @@ export function lens(renderer, scene, camera, rider, water, shadow) {
   light.layers.set(1)
   const canopy = new T.OrthographicCamera(-24, 24, 24, -24, 0.1, 106)
   canopy.layers.set(3)
-  rider.traverse((object) => object.layers.enable(1))
+  const shade = canopyLighting(shadow, rider.position)
+  rider.traverse((object) => {
+    object.layers.enable(1)
+    if (object.material?.isMeshStandardMaterial) object.material.onBeforeCompile = shade
+  })
   const pass = new T.ShaderMaterial({
     depthTest: false,
     depthWrite: false,

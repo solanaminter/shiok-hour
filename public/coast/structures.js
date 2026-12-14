@@ -68,6 +68,7 @@ function promenade(scene, mats, foliage, crag, { surface, occlusion }) {
   const steel = '#778182'
   const teak = '#b47749'
   const shore = randomSequence(531)
+  const scrub = randomSequence(462)
   const posts = Math.ceil(length / 2.56)
   const path = Array.from({ length: posts }, (_, i) => at((i * length) / posts))
   // Local batches let the renderer cull street furniture around the bends.
@@ -151,6 +152,26 @@ function promenade(scene, mats, foliage, crag, { surface, occlusion }) {
         // hibiscus. These thickets stay visible from across the reservoir.
         const slope = center.y - surface(station, side * (dry - 1)).y
         const depth = Math.min(dry - 4.8, 1 + slope * 0.64)
+        // Stagger overlapping swathes of low growth by surface distance.
+        // Steep faces need more rows for the same horizontal span.
+        const span = Math.min(dry - 4.6, 6)
+        if (span > 0 && center.y > 1.8) {
+          const height = surface(station, side * (dry - span)).y
+          const rows = Math.ceil(Math.hypot(span, height) / 1.12)
+          for (let j = 0; j < rows; j++) {
+            const d = (station + scrub() * 2.56) % length
+            const x = dry - (span * (j + scrub())) / rows
+            const root = surface(d, side * x)
+            if (root.y < 0.22) continue
+            const patch = Math.sin(d * 0.61 + root.y * 0.76 + side)
+            const drop = center.y - root.y
+            const size =
+              (1.3 + 0.36 * patch + scrub() * 0.82) *
+              (0.45 + 0.55 * T.MathUtils.smoothstep(drop, 0, 2))
+            occlusion.shade(d, side * x, size * 0.74)
+            foliage.bush(root, size * 2.65, size * 1.48, 0.74 + scrub() * 0.28)
+          }
+        }
         if (slope > 1.2 && depth > 0) {
           const density = 0.6 + 0.4 * Math.cos(station * 0.38 + side)
           for (let j = 0; j < 5; j++) {

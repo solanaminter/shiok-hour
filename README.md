@@ -21,7 +21,7 @@ Run `python3 -m http.server 8040 --directory public` from the repository, then o
 | [Kopi Cosmos](http://localhost:8040/#kopi) | Hold to speed through a repeating cup-to-city zoom. | [Strata’s changing scales](https://x.com/Dimillian/status/2131474675746083104) · 79.2K views |
 | [Piece by Piece](http://localhost:8040/#katong) | Swap tiles to restore Koon Seng Road. | Pieceful’s jigsaws |
 | [Sugar Crash](http://localhost:8040/#ice) | Shatter an ice kacang into flying shards. | [Destruction physics](https://x.com/mattshumer_/status/2131474253505573013) · 6.07M views |
-| [Off to Ubin](http://localhost:8040/#sea) | Hold to sail through five lights off Changi Point. | Stillwater Voyage and [a boat entering harbour](https://x.com/prasenx/status/2131815679796052441) · 84.1K views |
+| [Off to Ubin](http://localhost:8040/#sea) | Tap each light or hold to steer off Changi Point. | Stillwater Voyage and [a boat entering harbour](https://x.com/prasenx/status/2131815679796052441) · 84.1K views |
 | [Nine Lives](http://localhost:8040/#day) | Tap to spread night or daylight across Toa Payoh. | [A magical dark mode switch](https://x.com/matteodotsui/status/2131776178218561556) · 611K views |
 | [After Six](http://localhost:8040/#kite) | Trace ribbons across the sky above Marina Barrage. | The open sky in [Token Gremlin’s world](https://x.com/TokenGremlin/status/2131553197080576035) |
 | [Chope Patrol](http://localhost:8040/#chope) | Protect supper at Lau Pa Sat through three waves of mynahs. Select a stall, tap a stone pad to build and tap a stall to upgrade for $4. Kopi serves fast, ice slows birds and satay feeds a group. | [Kevin Ngo’s illustrated tower defense breakdown](https://x.com/kevin_t_ngo/status/2128626764901646456) |

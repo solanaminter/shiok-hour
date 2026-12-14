@@ -48,6 +48,11 @@ function headlamps(c, nose, top, car, t) {
   c.restore()
 }
 
+// Left edge and width of each pane, then the original glass position
+// where the bays have been exchanged.
+const cabWindows = [[210, 62], [281, 65], [537, 77], [624, 82]]
+const swappedWindows = [[194, 77, 537], [281, 82, 624], [553, 62, 210], [623, 62, 545]]
+
 // Work in the illustration's 1200-unit profile. Rebuild the saloon once,
 // using the rounded rear shell in place of the driver's cab.
 function saloon(swapBays) {
@@ -122,12 +127,34 @@ function saloon(swapBays) {
     patch(604, 217, 215, 94, 28)
     destination(c, '#95ffcd')
   }
-  // Keep the display clear and break up identical pairs of door lights.
+  // The painted seats already have occupants. Extend the unoccupied
+  // glass just above their heads down to a new upholstered seat back.
+  // Keep the original passengers only in the lead car.
+  const windows = swapBays ? swappedWindows : cabWindows
+  for (const [x, width, source = x] of windows) {
+    c.save()
+    c.beginPath()
+    c.roundRect(x, 112, width, 41, 6)
+    c.clip()
+    c.drawImage(art.mrt, source * scale, 115 * scale, width * scale, 10 * scale,
+      x, 115, width, 38)
+    c.fillStyle = '#9e512ca8'
+    c.fillRect(x, 144, width, 9)
+    c.fillStyle = '#ffdf92aa'
+    c.fillRect(x, 144, width, 1.5)
+    c.restore()
+  }
+  // The front door has a seated head at the very edge of its pane too.
+  c.save()
+  c.clip(new Path2D('M832 127 H847 V152 H838 Q830 152 832 145 Z'))
+  patch(844, 832, 127, 15, 25)
+  c.restore()
   const passengers = swapBays ?
-    [[247, 118, 4, 'bag'], [328, 103, -6, 'phone'], [583, 119, 4, 'cap'],
-      [641, 99, -3, 'strap'], [856, 105, -4, 'headphones']] :
-    [[242, 108, 5, 'bag'], [411, 101, 2, 'bun'], [556, 96, 1, 'strap'], [670, 110, -5, 'headphones']]
-  commuters(c, swapBays, passengers)
+    [[220, 135, 5, 'cap'], [308, 100, 3, 'strap'], [345, 137, -5, 'seated'],
+      [568, 107, 6, 'ponytail'], [594, 126, -2, 'child'], [848, 114, -5, 'headphones']] :
+    [[230, 100, 5, 'headphones'], [327, 135, -4, 'seated'], [411, 111, 3, 'cap'],
+      [562, 140, 5, 'bun'], [654, 96, 2, 'bag'], [689, 133, -6, 'seated']]
+  commuters(c, windows, passengers)
   return car
 }
 
@@ -144,21 +171,22 @@ function destination(c, led) {
   c.restore()
 }
 
-function commuters(c, swapBays, passengers) {
-  const fabric = { phone: '#325358', strap: '#8b412b', cap: '#c38630' }
+function commuters(c, windows, passengers) {
+  const fabric = {
+    phone: '#325358', strap: '#8b412b', cap: '#c38630', child: '#b84925',
+    ponytail: '#224c54', headphones: '#354263', bun: '#704043',
+  }
   c.save()
   c.beginPath()
-  const windows = swapBays ? [[194, 77], [281, 82], [553, 62], [623, 65]] :
-    [[210, 62], [281, 65], [537, 77], [624, 82]]
   for (const [x, width] of windows) c.roundRect(x, 71, width, 82, 6)
   c.roundRect(405, 69, 24, 83, 5)
   c.roundRect(833, 69, 31, 83, 6)
   c.clip()
-  c.globalAlpha = 0.89
+  c.globalAlpha = 0.97
   for (const [x, y, lean, pose] of passengers) {
     c.save()
     c.translate(x, y)
-    const build = pose === 'bag' ? 0.85 : pose === 'strap' ? 1.1 : 0.92
+    const build = pose === 'child' ? 0.68 : pose === 'strap' ? 1.22 : 0.92
     c.scale(build, 1)
     c.translate(-x, -y)
     const jacket = c.createLinearGradient(x - 19, y, x + 18, y)
@@ -167,17 +195,43 @@ function commuters(c, swapBays, passengers) {
     jacket.addColorStop(1, '#161924')
     c.fillStyle = jacket
     c.beginPath()
-    c.moveTo(x - 17, 152)
-    c.quadraticCurveTo(x - 20, y + 17, x - 6, y + 15)
+    const hem = Math.max(153, y + 25)
+    c.moveTo(x - 17, hem)
+    c.quadraticCurveTo(x - 22, y + 17, x - 6, y + 14)
     c.lineTo(x - 6, y + 7)
     c.lineTo(x + 6, y + 7)
     c.lineTo(x + 6, y + 14)
-    c.quadraticCurveTo(x + 21, y + 16, x + 16, 152)
+    c.quadraticCurveTo(x + 21, y + 16, x + 16, hem)
     c.fill()
     const shade = '#261d1d'
-    oval(c, x + lean, y, 10, 13, shade, lean * 0.08)
-    oval(c, x + lean * 2, y + 3, 2.8, 2, shade)
-    if (pose === 'bun') oval(c, x + 8, y - 11, 6, 6, shade)
+    c.save()
+    c.translate(x + lean, y)
+    c.scale(Math.sign(lean), pose === 'child' ? 0.8 : 1)
+    c.rotate((Math.abs(lean) - 3) * 0.08)
+    c.fillStyle = pose === 'child' ? '#844129' : '#523127'
+    c.fill(new Path2D('M-6 -6 Q7 -14 9 -1 L12 3 L9 4 Q9 13 4 12 L-4 10 Z'))
+    c.fillStyle = pose === 'seated' ? '#483431' : shade
+    if (pose === 'ponytail' || pose === 'bun') {
+      c.fill(new Path2D('M-7 10 Q-18 -7 -6 -13 Q4 -18 10 -7 Q2 -7 0 2 L-3 10 Z'))
+    } else if (pose === 'strap' || pose === 'child') {
+      c.fill(new Path2D('M-6 8 Q-19 -13 -1 -14 Q12 -14 10 -3 L3 -4 L0 4 Z'))
+      oval(c, -6, -10, 6, 6, shade)
+      oval(c, 3, -12, 6, 5, shade)
+    } else {
+      c.fill(new Path2D('M-6 9 Q-18 -10 -3 -13 Q8 -16 11 -5 L5 -6 L2 1 L-1 0 L-1 6 Z'))
+    }
+    oval(c, 0, 2, 1.9, 2.6, '#6d4231')
+    if (pose === 'phone') {
+      c.fillStyle = '#8fcdda'
+      c.fill(new Path2D('M3 -1 L11 -2 L10 1 L7 2 L6 0 Z'))
+    }
+    if (pose === 'bun') oval(c, -7, -11, 6, 6, shade)
+    if (pose === 'ponytail') {
+      c.fillStyle = shade
+      c.fill(new Path2D('M-6 -7 Q-18 -14 -16 5 Q-16 18 -21 22 Q-10 21 -10 10 Z'))
+      oval(c, -11, -6, 2, 3, '#e79042')
+    }
+    c.restore()
     if (pose === 'cap') {
       oval(c, x + 3, y - 9, 11, 7, '#263449')
       oval(c, x + 15, y - 8, 8, 2, '#263449', -0.18)
@@ -188,7 +242,19 @@ function commuters(c, swapBays, passengers) {
       c.beginPath()
       c.arc(x + lean, y - 3, 10, Math.PI, tau)
       c.stroke()
-      oval(c, x + 5, y, 4, 6, '#d29969')
+      oval(c, x + lean, y + 1, 4.5, 6, '#ae8663')
+      oval(c, x + lean, y + 1, 3, 4, '#634840')
+    }
+    if (pose === 'child') {
+      // A small hand against the glass.
+      c.translate(x, y)
+      c.strokeStyle = '#693326'
+      c.lineWidth = 5
+      c.lineCap = 'round'
+      c.stroke(new Path2D('M10 15 L16 4 L12 -10'))
+      oval(c, 12, -12, 5, 5, '#4b2c22')
+      c.lineWidth = 2
+      c.stroke(new Path2D('M9 -13 L6 -18 M12 -13 V-20 M15 -13 L18 -18'))
     }
     if (pose === 'phone') {
       c.strokeStyle = '#2a383d'
@@ -207,7 +273,16 @@ function commuters(c, swapBays, passengers) {
       bloom(c, 11, -10, 21, 19, '#95dcffad')
     }
     if (pose === 'bag') {
-      oval(c, x - 16 * Math.sign(lean), y + 31, 9, 16, '#282328', lean * 0.04)
+      c.translate(x, y)
+      c.scale(Math.sign(lean), 1)
+      c.fillStyle = '#282328'
+      c.fill(new Path2D('M-13 19 Q-23 17 -25 26 L-26 45 Q-25 51 -12 48 Z'))
+      c.strokeStyle = '#292129'
+      c.lineWidth = 3
+      c.stroke(new Path2D('M-16 23 Q5 0 4 32 L2 43'))
+      c.strokeStyle = '#cf844a'
+      c.lineWidth = 1.5
+      c.stroke(new Path2D('M-24 26 Q-23 18 -15 20 M-23 36 H-17'))
     }
     if (pose === 'strap') {
       c.strokeStyle = '#572f27'
@@ -215,10 +290,10 @@ function commuters(c, swapBays, passengers) {
       c.lineCap = c.lineJoin = 'round'
       c.beginPath()
       c.moveTo(x + 10, y + 21)
-      c.lineTo(x + 24, y + 10)
-      c.lineTo(x + 20, 87)
+      c.lineTo(x + 25, y + 8)
+      c.lineTo(x + 23, 94)
       c.stroke()
-      oval(c, x + 20, 87, 4.5, 4, shade)
+      oval(c, x + 23, 94, 4, 3.5, '#492a20')
     }
     c.restore()
   }
@@ -249,7 +324,7 @@ function sunlitCab(c, nose, top, car, sun) {
   c.restore()
 }
 
-function rollingStock({ c, t }, nose, rail, car, speed, cars, sun) {
+function rollingStock({ c, t }, nose, rail, car, speed, cars, { sun, left, width }) {
   const height = car * art.mrt.height / art.mrt.width
   const top = rail - height + speed * height * 0.012 * Math.sin(t * 37)
   let end = nose
@@ -283,6 +358,15 @@ function rollingStock({ c, t }, nose, rail, car, speed, cars, sun) {
       const x = start + car * (0.08 + j * 0.26)
       bloom(c, x, top + height * 0.32, car * 0.11, height * 0.29, '#ffae4324')
     }
+    // The buildings slide across the smoked glass as each car passes.
+    // Use the camera's crop so the bright gap stays below the setting sun.
+    c.globalCompositeOperation = 'screen'
+    c.globalAlpha = 0.15
+    c.beginPath()
+    c.rect(start, top + height * 0.165, car * (i ? 0.8 : 0.82), height * 0.316)
+    c.clip()
+    c.drawImage(art.viaduct, 0, art.viaduct.height * 0.23, art.viaduct.width,
+      art.viaduct.height * 0.13, left, top + height * 0.16, width, height * 0.33)
     c.restore()
   }
   sunlitCab(c, nose, top, car, sun)
@@ -464,6 +548,18 @@ function roadSprite(draw) {
   c.translate(100, 42)
   c.scale(2, 2)
   draw(c)
+  // Mottled speculars from the wet junction and fine grain on the
+  // enamel. Bake both before the motion exposure so they travel together.
+  c.globalCompositeOperation = 'source-atop'
+  c.globalAlpha = 0.12
+  c.drawImage(art.viaduct, 1110, 1030, 380, 72, -50, -21, 100, 36)
+  c.globalAlpha = 1
+  for (let i = 0; i < 2800; i++) {
+    const x = Math.sin(i * 73.4) * 40
+    const y = Math.sin(i * 21.7) * 18 - 3
+    c.fillStyle = i % 2 ? '#14102445' : '#ffd59046'
+    c.fillRect(x, y, 0.7, 0.55)
+  }
 
   const plate = sprite.cloneNode()
   plate.height = 112
@@ -482,10 +578,25 @@ function roadSprite(draw) {
     const ripple = Math.sin(i * 4.7)
     const y = -(i + 1) * 4
     const x = -1 + ripple * (1 + i * 0.32)
-    exposure.globalAlpha = 0.54 * (1 + y / contact) * (0.83 + ripple * 0.17)
+    exposure.globalAlpha = 0.76 * (1 + y / contact) * (0.74 + ripple * 0.26)
     exposure.drawImage(sprite, 0, contact + y, 200, 4, x, y, 200, 4)
   }
-  return plate
+  // A separate masked exposure lets the sun catch the roof, rocker
+  // panels and their reflection only while crossing the lit tarmac.
+  const sunlight = plate.cloneNode()
+  const glow = sunlight.getContext('2d')
+  glow.drawImage(plate, 0, 0)
+  glow.globalCompositeOperation = 'source-in'
+  const bounce = glow.createLinearGradient(0, 0, 0, 112)
+  bounce.addColorStop(0, '#ffbd6960')
+  bounce.addColorStop(0.22, '#ff862406')
+  bounce.addColorStop(0.41, '#ff69194a')
+  bounce.addColorStop(0.52, '#e4450904')
+  bounce.addColorStop(0.65, '#e4450904')
+  bounce.addColorStop(0.88, '#ff841c91')
+  glow.fillStyle = bounce
+  glow.fillRect(0, 0, 200, 112)
+  return { car: plate, sunlight }
 }
 
 function roadWheel(c, x, radius) {
@@ -500,91 +611,137 @@ function roadWheel(c, x, radius) {
 }
 
 function deliveryVan(c) {
-  const enamel = c.createLinearGradient(0, -19, 0, 10)
-  enamel.addColorStop(0, '#fff1c9')
-  enamel.addColorStop(0.1, '#dbac8c')
-  enamel.addColorStop(0.27, '#9b9191')
-  enamel.addColorStop(0.53, '#687079')
-  enamel.addColorStop(0.59, '#ec9e64')
-  enamel.addColorStop(0.73, '#8f5044')
-  enamel.addColorStop(1, '#29202b')
+  oval(c, -26, 6, 6, 5.5, '#0a0e19')
+  c.fillStyle = '#101420'
+  c.fill(new Path2D('M-30 6 H27 V12 H-23 Z'))
+  const enamel = c.createLinearGradient(0, -14, 0, 10)
+  enamel.addColorStop(0, '#f0ceab')
+  enamel.addColorStop(0.09, '#829095')
+  enamel.addColorStop(0.33, '#394454')
+  enamel.addColorStop(0.52, '#95614d')
+  enamel.addColorStop(0.59, '#e6843e')
+  enamel.addColorStop(0.79, '#643533')
+  enamel.addColorStop(1, '#1b1d2b')
   c.fillStyle = enamel
-  c.fill(new Path2D('M-36 7 V-12 Q-36 -19 -28 -19 H10 Q17 -19 21 -15 L30 -5 Q39 -4 39 4 V9 H-34 Z'))
-  // Recessed rear doors, sliding panel and wraparound courier stripe.
-  c.fillStyle = '#182533'
-  c.fill(new Path2D('M-36 -12 Q-36 -17 -26 -17 V8 H-36 Z M-36 6 H37 L39 9 H-34 Z'))
-  c.fillStyle = '#48606d'
-  c.fill(new Path2D('M-35 -12 L-28 -15 V-5 H-35 Z'))
-  c.strokeStyle = '#38223397'
-  c.lineWidth = 0.8
-  c.stroke(new Path2D('M-23 5 V-15 H4 V5 M6 5 V-15 H17 L26 -4 V1'))
+  c.fill(new Path2D('M-37 4 L-36 -16 L8 -19 Q14 -18 20 -13 L30 -5 Q39 -4 39 4 V10 H-29 Z'))
+  // View down across the ribbed cargo roof to the windscreen.
+  const roof = c.createLinearGradient(-14, -20, -13, -12)
+  roof.addColorStop(0, '#ffedb9')
+  roof.addColorStop(0.4, '#ffb057')
+  roof.addColorStop(0.85, '#a67763')
+  roof.addColorStop(1, '#f5d5af')
+  c.fillStyle = roof
+  c.fill(new Path2D('M-36 -16 Q-36 -20 -31 -20 H8 Q14 -20 20 -13 H-26 Q-32 -13 -36 -16 Z'))
+  c.lineWidth = 0.65
+  for (let rib = 0; rib < 3; rib++) {
+    c.fillStyle = '#664231aa'
+    c.fillRect(-30 + 2 * rib, -18.5 + 1.8 * rib, 34, 0.8)
+    c.fillStyle = '#ffedbe'
+    c.fillRect(-30 + 2 * rib, -17.8 + 1.8 * rib, 36, 0.55)
+  }
+  // Rear door and quarter panel in shade.
+  c.fillStyle = '#162032'
+  c.fill(new Path2D('M-37 5 L-36 -16 L-27 -13 V9 Z M-28 7 H39 Q39 10 36 10 H-29 Z'))
+  c.fillStyle = '#4a6270'
+  c.fill(new Path2D('M-35 -14 L-29 -12 V-4 L-35 -6 Z'))
+  c.fillStyle = '#ffda8d'
+  c.fillRect(-35, 0, 5, 2.5)
+  c.strokeStyle = '#221b26d0'
+  c.stroke(new Path2D('M-24 5 V-11 H4 V6 M6 6 V-11 H17 L26 -3 V1 M-25 -2 H4'))
+  // Fragmented reflections of the flats on the sliding door.
+  c.save()
+  c.clip(new Path2D('M-24 -11 H4 V5 H-24 Z'))
+  c.globalAlpha = 0.46
+  c.drawImage(art.viaduct, 225, 200, 400, 300, -24, -11, 28, 14)
+  c.restore()
   c.fillStyle = '#0d3d49'
-  c.fill(new Path2D('M-26 -4 Q-10 2 3 -10 Q-5 4 -26 4 Z'))
-  c.fillStyle = '#58c2b3'
-  c.fill(new Path2D('M-26 -4 Q-10 2 3 -10 Q-8 2 -26 -2 Z'))
+  c.fill(new Path2D('M-26 -3 Q-10 2 3 -9 Q-5 5 -26 4 Z'))
+  c.fillStyle = '#53ae9f'
+  c.fill(new Path2D('M-26 -3 Q-10 2 3 -9 Q-8 2 -26 -1 Z'))
   c.fillStyle = '#211e2b'
-  c.fillRect(7, -3, 5, 1.4)
-  c.fillRect(-34, 3, 5, 2)
-  const glass = c.createLinearGradient(12, -16, 17, -4)
+  c.fillRect(7, -1, 5, 1.4)
+  c.fillRect(-2, -2, 4, 1.6)
+  const glass = c.createLinearGradient(12, -13, 17, -3)
   glass.addColorStop(0, '#92a2a0')
   glass.addColorStop(0.45, '#304153')
   glass.addColorStop(1, '#101c29')
   c.fillStyle = glass
-  c.fill(new Path2D('M8 -15 H16 L24 -5 H8 Z M18 -16 L22 -14 L30 -5 H26 Z'))
-  oval(c, 13, -9, 2.3, 3, '#111621')
-  oval(c, 13, -6, 4, 1.5, '#111621')
-  oval(c, 24, -5.4, 2.3, 1.7, '#22202b')
-  bloom(c, -17, -18, 19, 2, '#fff6d2ed')
-  bloom(c, 19, -15, 10, 3, '#ffe7b4b8')
+  c.fill(new Path2D('M8 -11 H16 L24 -3 H8 Z M18 -13 L17 -16 L22 -13 L30 -5 H27 Z'))
+  oval(c, 13, -7, 2.3, 3, '#111621')
+  oval(c, 13, -4, 4, 1.5, '#111621')
+  c.fillStyle = '#ffbc78'
+  c.fill(new Path2D('M26 -3 L30 -5 Q38 -4 39 0 H36 Z'))
+  oval(c, 24, -3.4, 2.5, 1.8, '#22202b')
+  bloom(c, -17, -19, 16, 1.4, '#fff6d2ed')
+  bloom(c, 13, -17, 9, 3, '#ffe7b4b8')
   bloom(c, 31, -4, 8, 2, '#ffcf98e3')
-  for (const x of [-21, 25]) {
+  for (const x of [-18, 25]) {
     oval(c, x, 7, 8.1, 6.6, '#151622')
     roadWheel(c, x, 6.5)
   }
   c.fillStyle = '#fc3114'
-  c.fillRect(-36, -5, 3, 9)
+  c.fillRect(-29, -4, 2.6, 9)
+  c.fillRect(-37, -6, 1.8, 8)
   c.fillStyle = '#ffe19c'
-  c.fillRect(-36, -4, 3, 2)
-  c.fill(new Path2D('M32 -2 H38 L39 2 H35 Z'))
+  c.fillRect(-29, -2, 2.6, 2)
+  c.fill(new Path2D('M32 -1 H38 L39 3 H35 Z'))
 }
 
 function scooter(c) {
   for (const x of [-12, 12]) roadWheel(c, x, 5.6)
   c.fillStyle = '#181826'
-  c.fill(new Path2D('M-18 -2 H-5 L1 6 H6 L10 -4 H13 L9 9 H-11 Z'))
-  c.fillStyle = '#b03625'
+  c.fill(new Path2D('M-20 -4 L-5 -2 L1 6 H6 L10 -4 H13 L9 9 H-11 Z'))
+  const fairing = c.createLinearGradient(0, -3, 0, 6)
+  fairing.addColorStop(0, '#ff701f')
+  fairing.addColorStop(0.4, '#94342a')
+  fairing.addColorStop(0.74, '#e35520')
+  fairing.addColorStop(1, '#531825')
+  c.fillStyle = fairing
   c.fill(new Path2D('M-18 5 Q-17 -1 -6 0 L0 5 Z M8 4 L10 -4 Q16 -3 14 2 Z'))
   c.fillStyle = '#ffc387'
   c.fill(new Path2D('M-18 3 Q-14 0 -6 1 L-15 3 Z M10 3 L13 10 H12 L9 4 Z'))
   // Insulated delivery box with a turned side and a reflective lid.
-  c.fillStyle = '#85202a'
-  c.fillRect(-20, -12, 11, 10)
-  c.fillStyle = '#ef5724'
-  c.fillRect(-17, -11, 8, 8)
+  c.fillStyle = '#491529'
+  c.fill(new Path2D('M-22 -13 L-9 -11 L-10 -1 L-22 -4 Z'))
+  c.fillStyle = '#be3721'
+  c.fillRect(-18, -10, 9, 8)
+  c.fillStyle = '#fc7830'
+  c.fill(new Path2D('M-22 -13 H-12 L-8 -10 H-18 Z'))
   c.fillStyle = '#ffda98'
-  c.fillRect(-20, -12, 11, 1.4)
-  c.fillRect(-15, -8, 4, 1.5)
+  c.fillRect(-22, -13, 10, 1)
+  c.fillRect(-18, -10, 9, 0.8)
+  c.fillRect(-15, -7, 4, 1.5)
   // Bent knee, boot and slicker. Leave daylight between the arms and lap.
   c.fillStyle = '#162035'
   c.fill(new Path2D('M-7 -3 Q5 -5 5 0 L4 4 L7 6 H1 L1 1 H-6 Z'))
   const jacket = c.createLinearGradient(-7, -9, 1, -4)
-  jacket.addColorStop(0, '#ffcb5c')
-  jacket.addColorStop(0.38, '#ec7725')
-  jacket.addColorStop(1, '#78232a')
+  jacket.addColorStop(0, '#ffb748')
+  jacket.addColorStop(0.38, '#cc4e17')
+  jacket.addColorStop(1, '#501d28')
   c.fillStyle = jacket
-  c.fill(new Path2D('M-8 -1 Q-8 -13 0 -12 L2 -10 L0 -2 Z'))
+  c.fill(new Path2D('M-8 -1 Q-9 -14 1 -13 L2 -10 L0 -2 Z'))
   c.fillStyle = '#ffb43e'
   c.fill(new Path2D('M-3 -10 Q-1 -13 2 -10 L5 -7 L11 -6 L10 -4 H4 Z'))
+  c.fillStyle = '#8e3521'
+  c.fill(new Path2D('M-7 -3 L-2 -5 L-6 -1 H-10 Z M-3 -9 L5 -5 L4 -4 Z'))
+  c.fillStyle = '#ff9144'
+  c.fill(new Path2D('M-5 -3 Q4 -4 5 0 L1 -2 Z M-17 5 H-6 L-9 6 Z'))
   c.fillStyle = '#fff1ad'
   c.fillRect(-7, -6, 5, 1.3)
   c.fillStyle = '#171726'
   c.fill(new Path2D('M9 -4 L7 -9 H8 L11 -4 Z'))
   oval(c, 7, -9, 1.5, 1, '#23313d')
   oval(c, 1, -14.6, 4.8, 4.7, '#142234')
-  oval(c, 1, -15.6, 4.4, 3.6, '#22707d')
-  oval(c, 1, -17.6, 3.3, 1.2, '#ffda98')
+  const helmet = c.createRadialGradient(-1, -18, 0.4, 1, -15, 5.2)
+  helmet.addColorStop(0, '#ffe4a0')
+  helmet.addColorStop(0.32, '#72939a')
+  helmet.addColorStop(0.7, '#1b556c')
+  helmet.addColorStop(1, '#152037')
+  oval(c, 1, -15.6, 4.4, 3.8, helmet)
+  oval(c, 0, -18.3, 2.7, 0.85, '#ffda98', -0.18)
   oval(c, 4, -14.4, 3, 2.2, '#0c1221')
-  oval(c, 5, -15.6, 1.6, 0.6, '#a2ccd4')
+  oval(c, 5, -15.6, 1.6, 0.6, '#ffdc96')
+  bloom(c, -6, -10, 3, 6, '#ffb22768')
   c.fillStyle = '#ff4120'
   c.fillRect(-19, -1, 4, 2)
   oval(c, 13, -1, 2.2, 2.4, '#ffefb0')
@@ -647,7 +804,7 @@ function crossTraffic(c, traffic, openings, t) {
     const y = 576 + lane * 15
     for (let i = 0; i < 3; i++) {
       const x = (t * (169 + 42 * lane) + i * 431 + lane * 175 + i * i * 19) % 1320 - 60
-      const [car, length, height, rear = -33, front = 36] = traffic[lane * 3 + i]
+      const { car, sunlight, length, height, rear = -33, front = 36 } = traffic[lane * 3 + i]
       c.save()
       c.translate(x, y + 15 * (1 - height))
       c.scale(length, height)
@@ -663,6 +820,13 @@ function crossTraffic(c, traffic, openings, t) {
         }
       }
       c.drawImage(car, -50, -21, 100, car.height / 2)
+      if (sunlight) {
+        c.save()
+        c.globalCompositeOperation = 'lighter'
+        c.globalAlpha = clamp(1 - Math.abs(x - 732) / 140)
+        c.drawImage(sunlight, -50, -21, 100, sunlight.height / 2)
+        c.restore()
+      }
       bloom(c, rear, 0, span * 0.41, 2.2, '#ff340aaa')
       bloom(c, front, 0, span * 0.34, 2, '#ffdb85aa')
       bloom(c, rear, 0, 8, 2.4, '#ff6324e6')
@@ -680,7 +844,7 @@ export function train() {
   glass.drawImage(art.mrt, 0, 0)
   glass.scale(cab.width / 1200, cab.width / 1200)
   destination(glass, '#ffda75')
-  commuters(glass, false, [[253, 105, -4, 'bag'], [583, 115, -6, 'phone'], [657, 102, 2, 'bun']])
+  commuters(glass, cabWindows, [[253, 102, -4, 'bag'], [589, 114, -6, 'phone'], [657, 101, 2, 'bun']])
   const cars = { cab, saloons: [saloon(false), saloon(true)] }
   const openings = new Path2D(roadOutline)
   const suv = paint => roadCar(983, 554,
@@ -688,12 +852,12 @@ export function train() {
   const sedan = paint => roadCar(1102, 570,
     'M1109 582 L1124 582 Q1144 569 1168 583 L1194 590 L1192 607 L1113 607Z', paint)
   const traffic = [
-    [suv(), 0.96, 0.98],
-    [roadSprite(deliveryVan), 1.1, 1],
-    [sedan(), 1, 0.88],
-    [roadSprite(scooter), 1, 1, -17, 13],
-    [suv('#b32e23'), 0.85, 1.06],
-    [blueTaxi(sedan('#1376c5')), 1.06, 0.98],
+    { car: suv(), length: 0.96, height: 0.98 },
+    { ...roadSprite(deliveryVan), length: 1.1, height: 1, rear: -28 },
+    { car: sedan(), length: 1, height: 0.88 },
+    { ...roadSprite(scooter), length: 1, height: 1, rear: -17, front: 13 },
+    { car: suv('#b32e23'), length: 0.85, height: 1.06 },
+    { car: blueTaxi(sedan('#1376c5')), length: 1.06, height: 0.98 },
   ]
   let front = -0.09
   let speed = 0.27
@@ -733,7 +897,7 @@ export function train() {
     c.scale(width / 1200, height / 670)
     crossTraffic(c, traffic, openings, t)
     c.restore()
-    rollingStock(view, front * w, rail, car, stopped ? 0 : speed, cars, sun)
+    rollingStock(view, front * w, rail, car, stopped ? 0 : speed, cars, { sun, left, width })
     if (stopped && hit) signalReflection(c, front * w, rail, car)
     // Bring the wet railing in front of the wheels.
     const edge = 0.636

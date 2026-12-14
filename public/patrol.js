@@ -1,4 +1,4 @@
-import { art, clamp, mix, oval, sprite, tau } from './canvas.js'
+import { art, clamp, mix, oval, tau } from './canvas.js'
 
 const menu = [
   {
@@ -60,6 +60,42 @@ function near(a, b, radius) {
   return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < radius ** 2
 }
 
+// Ease close neighbours apart along the path as faster mynahs pass. Keep
+// distance, targeting and arrival times in the original simulation space.
+function spaceFlock(birds, dt, w, h) {
+  const gap = Math.min(0.103, (h / w) * 0.098)
+  for (const bird of birds) {
+    const bend = Math.min(Math.abs(bird.d - 0.95), Math.abs(bird.d - 1.85))
+    const spacing = mix(gap, 0.098, clamp(1 - bend / 0.16))
+    let offset = 0
+    for (const other of birds) {
+      if (bird === other) continue
+      const distance = bird.d - other.d
+      offset += Math.sign(distance) * Math.max(0, spacing - Math.abs(distance)) * 0.5
+    }
+    // A slower bird can pause to let one through, never slide backwards.
+    const goal = bird.d + clamp(offset, -0.06, 0.06)
+    bird.visualD = clamp(goal, bird.visualD, bird.visualD + dt * 0.5)
+  }
+}
+
+// The two paintings have slightly different paving. Follow the centre of
+// the bricks, alternating sides of the line as it curves around each bend.
+function footfall({ w, h, tall, size }, bird) {
+  const d = Math.min(bird.visualD, 2.66)
+  const p = route(d)
+  const angle = Math.PI * (clamp((d - 0.76) / 0.38) + clamp((d - 1.66) / 0.38))
+  const lane = bird.boss ? 0 : size * 0.009 * bird.lane
+  const entry = clamp((0.95 - d) / 0.19)
+  const diner = tall ? clamp(1 - Math.abs(d - 0.28) / 0.14) : 0
+  const y = p.y + entry * (tall ? -0.005 : 0.014) - diner * 0.01
+  return {
+    x: w * p.x - lane * Math.sin(angle),
+    y: h * y + lane * Math.cos(angle),
+    d,
+  }
+}
+
 export function patrol() {
   let money = 6,
     lives = 5,
@@ -112,6 +148,8 @@ export function patrol() {
     }
     birds.push({
       seed: remaining * 1.37,
+      lane: remaining % 2 ? 1 : -1,
+      visualD: 0,
       ...route(0),
       d: 0,
       hp,
@@ -144,13 +182,13 @@ export function patrol() {
         effects.push({ ...bird, t, bonus: bird.big ? 2 : 1 })
       }
     }
-    effects.push({ x: target.x, y: target.y, pad, t })
+    effects.push({ ...target, pad, t })
     if (item === menu[1]) tone(1250, 1760, 0.085)
     else if (item === menu[2]) tone(330, 110, 0.15)
     else tone(630, 380, 0.068)
   }
 
-  function advance(dt, t, tone) {
+  function advance(dt, t, tone, w, h) {
     wait -= dt
     if (remaining && wait <= 0) spawn(t, tone)
     for (const bird of birds) {
@@ -164,6 +202,7 @@ export function patrol() {
         tone(310, 89, 0.29)
       }
     }
+    spaceFlock(birds, dt, w, h)
     for (const pad of pads) {
       if (!pad.level) continue
       pad.cooldown -= dt
@@ -195,8 +234,9 @@ export function patrol() {
     const size = Math.min(w, h)
     const tall = w <= h
     const cardW = Math.min(w * (tall ? 0.306 : 0.174), 196)
-    const cardH = clamp(Math.min(cardW * 0.48, h * 0.086), 36, 72)
-    const cardY = tall ? Math.max(0.045 * h + 49 + cardH / 2, h * 0.14) : h * 0.095
+    const cardH = clamp(Math.min(cardW * 0.48, h * (tall ? 0.063 : 0.086)), 36, 72)
+    const headerBottom = h <= 580 ? 0.03 * h + 44 : 0.045 * h + 49
+    const cardY = tall ? Math.max(headerBottom + cardH / 2, h * 0.14) : h * 0.095
     const center = (i) => w / 2 + (i - 1) * (cardW + clamp(w * 0.016, 5, 12))
 
     // The camera moves the whole tabletop. Translate the press back onto it
@@ -233,7 +273,7 @@ export function patrol() {
         }
       }
     }
-    if (running && !finished) advance(dt, t, tone)
+    if (running && !finished) advance(dt, t, tone, w, h)
     effects = effects.filter((e) => t - e.t < (e.pad ? 0.46 : 0.96))
 
     const stage = { c, w, h, size, tall, t, reduced }
@@ -253,7 +293,8 @@ export function patrol() {
         else if (!clean) socket(stage, pad, i, menu[choice], money)
         c.restore()
       }
-      for (const bird of birds) mynah(stage, bird, hud)
+      const flock = birds.map((bird) => ({ bird, ...footfall(stage, bird) }))
+      for (const pose of flock.sort((a, b) => a.y - b.y)) mynah(stage, pose, hud)
       for (const effect of effects) serve(stage, effect, hud)
       if (!running || (wave === 0 && t - waveStart < 1)) {
         lookout(stage, running ? t - waveStart : 0, t - startled)
@@ -408,6 +449,16 @@ function cartHeight(pad, size, tall) {
   return size * (tall ? 0.19 : 0.158) * depth * (pad.level === 2 ? 1.07 : 1)
 }
 
+// All three cart paintings share a 640px layout. Rehang the lightbox
+// across the striped valance so the roof stays below the kerb.
+function cart(c, image, x, y, height) {
+  const width = height * image.width / image.height
+  const roof = 86
+  const body = height * (1 - roof / image.height)
+  c.drawImage(image, 0, roof, image.width, image.height - roof, x - width / 2, y - body, width, body)
+  c.drawImage(image, 0, 0, image.width, roof, x - width / 2, y - height * 0.85, width, height - body)
+}
+
 function stall(stage, pad, money, hud) {
   const { c, w, h, size, tall, t, reduced } = stage
   const x = pad.x * w
@@ -415,13 +466,13 @@ function stall(stage, pad, money, hud) {
   const { color, image } = pad.item
   const built = clamp((t - pad.built) / 0.4)
   const kick = clamp(1 - (t - (pad.fired ?? -1)) / 0.24)
-  const height = cartHeight(pad, size, tall)
-  const bounce = reduced ? 0 : 0.18 * Math.sin(tau * built) * (1 - built) - kick * 0.054
+  const height = Math.min(cartHeight(pad, size, tall), h * (pad.level === 2 ? 0.135 : 0.128))
+  const bounce = reduced ? 0 : 0.06 * Math.sin(tau * built) * (1 - built) - kick * 0.054
   c.save()
   c.translate(x, y)
   c.globalAlpha = 0.19
   c.scale(1, -0.36)
-  sprite(c, art[image], 0, 0, height)
+  cart(c, art[image], 0, 0, height)
   c.restore()
   glow(c, x, y, height * 0.64, height * 0.16, '#0d0907')
   if (built < 1) {
@@ -434,11 +485,12 @@ function stall(stage, pad, money, hud) {
   c.globalAlpha = 0.35 + kick * 0.65
   glow(c, x, y - height * 0.52, height * 0.77, height * 0.78, color)
   c.restore()
-  sprite(c, art[image], x, y, height * (1 + bounce))
+  cart(c, art[image], x, y, height * (1 + bounce))
+  if (hud) hud.occupied.push({ x, y: y - height * 0.43, w: height * 0.78, h: height * 0.86 })
   c.save()
   c.globalCompositeOperation = 'lighter'
   c.globalAlpha = 0.26 + 0.09 * Math.cos(6 * t + pad.x * 24) + kick * 0.36
-  glow(c, x, y - height * 0.92, height * 0.39, height * 0.13, color)
+  glow(c, x, y - height * 0.78, height * 0.39, height * 0.13, color)
   glow(c, x, y - height * 0.43, height * 0.39, height * 0.24, color)
   c.restore()
   steam(
@@ -516,42 +568,42 @@ function lookout({ c, w, h, t, size, tall, reduced }, u, startled) {
   )
 }
 
-function mynah(stage, bird, hud) {
-  const { c, w, h, size, tall, t, reduced } = stage
-  const height = Math.min(size * (tall ? 1.2 : 1), h) * (bird.boss ? 0.132 : bird.big ? 0.108 : 0.091)
-  const x = w * bird.x
+function mynah(stage, { bird, x, y, d }, hud) {
+  const { c, h, size, tall, t, reduced } = stage
+  const scale = tall ? Math.min(size * 1.08, h * 0.72) : size
+  const height = scale * (bird.boss ? 0.12 : bird.big ? 0.102 : 0.086)
   const gait = Math.sin(bird.seed * 1.7)
-  const y = h * (bird.y + 0.017 + 0.016 * clamp(1 - (bird.d - 0.76) / 0.15)) + height * 0.08 * gait
-  const stride = bird.d * (15 + 2 * gait) + bird.seed
+  const stride = d * (15 + 2 * gait) + bird.seed
   const step = stride % 1
   const hop = reduced ? 0 : Math.sin(Math.PI * clamp((step - 0.18) / 0.72))
   const wingbeat = !bird.boss && Math.floor(stride) % (gait > 0 ? 5 : 7) === 0 && hop > 0.6
   const lift = height * hop * (wingbeat ? 0.18 : 0.085)
-  const direction = bird.d > 0.95 && bird.d < 1.85 ? -1 : 1
+  const direction = d > 0.95 && d < 1.85 ? -1 : 1
   const icy = bird.frost > t
   const hit = clamp((bird.flash - t) / 0.11)
   const frame = step < 0.25 || step > 0.87 ? 0 : 1
   const tilt = 0.06 * gait + 0.11 * Math.sin(step * tau) - 0.16 * hit
   const landing = (frame ? 1 : 0.91) - Math.max(0, 0.12 - step) + hit * 0.05
   c.save()
-  c.globalAlpha = 0.24
-  plumage(c, wingbeat ? 2 : frame, bird.big, x, y + 0.32 * lift, height, direction, tilt, -0.36)
+  c.globalAlpha = 0.18
+  plumage(c, wingbeat ? 2 : frame, bird.big, x, y + 0.32 * lift, height, direction, tilt, -0.25)
   c.restore()
-  glow(c, x, y, height * (0.5 - 0.12 * hop), height * 0.11, '#0c0b09')
+  const toes = x + direction * height * 0.09
+  glow(c, toes, y, height * (0.39 - 0.07 * hop), height * 0.075, '#0c0b09')
   if (icy || bird.boss) {
     glow(c, x, y - height * 0.23, height * 0.7, height * 0.72, icy ? '#6befff' : '#ff471e')
   }
 
   const feet = y - lift - hit * height * 0.085
-  if (bird.d < 0.136) {
-    const u = clamp(1 - bird.d / 0.136)
+  if (d < 0.136) {
+    const u = clamp(1 - d / 0.136)
     fly(c, t, bird.big, x, feet - height * (0.45 + u * 0.7), height * 1.12, 1, 0.12)
   } else if (wingbeat) {
     plumage(c, 2, bird.big, x, feet - height * 0.32, height, direction, tilt, 0.83)
   } else {
     c.save()
     c.globalAlpha = (1 - hop) * (1 - hit)
-    glow(c, x + direction * height * (frame ? -0.04 : 0.09), y, height * 0.26, height * 0.055, '#100805')
+    glow(c, toes, y, height * 0.24, height * 0.044, '#100805')
     c.restore()
     plumage(c, frame, bird.big, x, feet, height, direction, tilt, landing)
   }
@@ -563,14 +615,15 @@ function mynah(stage, bird, hud) {
     c.restore()
   }
   if (!hud) return
-  hud.occupied.push({ x, y: y - height * 0.48, w: height * 0.77, h: height * 0.96 })
+  const top = y - height * (0.9 + hop * 0.06 + hit * 0.09 + clamp(1 - d / 0.136) * 0.7)
+  hud.occupied.push({ x, y: (y + top) / 2, w: height * 0.92, h: y - top })
   if (!bird.boss && bird.hp === bird.max) return
   hud.markers.push({
-    x,
-    y: y - height,
+    x: x + direction * height * 0.08,
+    y: top,
     below: y,
-    preferBelow: bird.d < 0.82 && bird.big,
-    w: height * (bird.boss ? 1.06 : 0.71) + 3,
+    preferBelow: d > 0.94 || (bird.boss && !tall),
+    w: height * (bird.boss ? 0.84 : 0.58) + 3,
     h: clamp(height * 0.07, 3, 6) + 3,
     health: bird.hp / bird.max,
     color: icy ? '#91f7ff' : bird.boss ? '#ff775b' : '#dbff86',
@@ -580,8 +633,8 @@ function mynah(stage, bird, hud) {
 function serve(stage, e, hud) {
   const { c, w, h, t, size, tall, reduced } = stage
   const age = t - e.t
-  const x = e.x * w
-  const y = e.y * h - size * 0.031
+  const { x, y: ground } = footfall(stage, e)
+  const y = ground - size * 0.04
   c.save()
   if (e.pad) {
     const pad = e.pad
@@ -628,24 +681,18 @@ function serve(stage, e, hud) {
     if (!reduced) {
       const direction = e.x < 0.5 ? -1 : 1
       const height = size * (e.big ? 0.125 : 0.102)
+      const cx = x + direction * w * u * 0.32
+      const cy = y - size * 0.03 - h * u ** 1.45
+      const side = height * (1 + u)
       c.globalAlpha = 1 - u ** 2
-      fly(
-        c,
-        t + e.seed,
-        e.big,
-        x + direction * w * u * 0.32,
-        y - size * 0.03 - h * u ** 1.45,
-        height * (1 + u),
-        direction,
-        -0.44,
-      )
+      fly(c, t + e.seed, e.big, cx, cy, side, direction, -0.44)
+      if (hud) hud.occupied.push({ x: cx, y: cy, w: side, h: side, departing: true })
     }
     if (hud) {
       const font = clamp(size * 0.032, 13, 22)
       hud.markers.push({
-        x,
-        y: y - size * (0.04 + 0.09 * u),
-        below: y + size * 0.065,
+        x: x + (e.x < 0.5 ? 1 : -1) * size * 0.095,
+        y: y - size * (0.035 + 0.075 * u),
         w: font * 2.6,
         h: font * 1.38,
         font,
@@ -658,29 +705,55 @@ function serve(stage, e, hud) {
   c.restore()
 }
 
-// Reserve room for the flock and upgrade plaques first, then place health
-// bars before cash so a burst of rewards never hides a damaged bird's bar.
+// Keep bars beside their own bird. Try the other edge of its silhouette
+// before shifting sideways on a crowded bend. Only cash dodges flyaways.
+function markerSpot(marker, occupied, camera, w, ceiling, floor, gap) {
+  const inset = marker.w / 2 + gap
+  const offset = marker.h / 2 + gap
+  const above = marker.text ? marker.y : marker.y - offset
+  const below = marker.text ? marker.y : marker.below + offset
+  const step = marker.h + gap
+  let best
+  let score = Infinity
+  for (let i = 0; i <= (marker.text ? 5 : 2); i++) {
+    for (const side of [-1, 1]) {
+      const row = side < 0 ? above - i * step : below + i * step
+      const prefersSide = marker.text || marker.preferBelow === (side > 0)
+      const penalty = step * (prefersSide ? i : i + 1.5)
+      if (penalty >= score) continue
+      const y = clamp(row, ceiling + offset, floor - offset)
+      const pan = camera.x + y * camera.lean
+      const left = inset - pan / camera.zoom
+      const right = (w - pan) / camera.zoom - inset
+      const neighbors = occupied.filter(
+        (p) => (!p.departing || marker.text) && Math.abs(y - p.y) < offset + p.h / 2 - 0.01,
+      )
+      const candidates = [clamp(marker.x, left, right)]
+      for (const p of neighbors) {
+        const reach = inset + p.w / 2
+        candidates.push(p.x - reach, p.x + reach)
+      }
+      for (const x of candidates) {
+        const cost = Math.abs(x - marker.x) + penalty
+        if (x < left || x > right || cost >= score) continue
+        if (neighbors.some((p) => Math.abs(x - p.x) < inset + p.w / 2 - 0.01)) continue
+        best = { x, y }
+        score = cost
+      }
+    }
+    if (score <= (i + 1) * step) break
+  }
+  return best
+}
+
 function drawMarkers({ c, w, h, size }, { occupied, markers }, camera, cardBottom) {
-  const gap = clamp(size * 0.005, 2, 5)
+  const gap = clamp(size * 0.004, 1.5, 4)
   const ceiling = (cardBottom - camera.y) / camera.zoom
+  const floor = (h - camera.y) / camera.zoom
   for (const marker of markers) {
-    const inset = marker.w / 2 + gap
-    const pan = camera.x + marker.y * camera.lean
-    const x = clamp(marker.x, inset - pan / camera.zoom, (w - pan) / camera.zoom - inset)
-    const neighbors = occupied.filter((p) => Math.abs(x - p.x) < (marker.w + p.w) / 2 + gap)
-    const offset = marker.h / 2 + gap
-    let above = Math.max(ceiling + offset, marker.y - offset)
-    let below = Math.max(ceiling, marker.below) + offset
-    // Sweep from the nearest edge so a short bar beside a tall bird
-    // can't be skipped when moving past the bird's silhouette.
-    for (const p of neighbors.sort((a, b) => b.y + b.h / 2 - (a.y + a.h / 2))) {
-      if (Math.abs(above - p.y) < offset + p.h / 2) above = p.y - p.h / 2 - offset
-    }
-    for (const p of neighbors.sort((a, b) => a.y - a.h / 2 - (b.y - b.h / 2))) {
-      if (Math.abs(below - p.y) < offset + p.h / 2) below = p.y + p.h / 2 + offset
-    }
-    const bottomFits = (below + offset) * camera.zoom + camera.y < h
-    const y = bottomFits && (marker.preferBelow || above < ceiling + offset) ? below : above
+    const spot = markerSpot(marker, occupied, camera, w, ceiling, floor, gap)
+    if (!spot) continue
+    const { x, y } = spot
     occupied.push({ x, y, w: marker.w, h: marker.h })
     if (marker.text) {
       c.save()
@@ -689,6 +762,14 @@ function drawMarkers({ c, w, h, size }, { occupied, markers }, camera, cardBotto
       label(c, marker.text, x, y, marker.font, marker.loss ? '#fff3ed' : '#ffe490')
       c.restore()
     } else {
+      if (Math.abs(x - marker.x) > marker.w * 0.5) {
+        c.beginPath()
+        c.moveTo(x, y)
+        c.lineTo(marker.x, clamp(y, marker.y, marker.below))
+        c.strokeStyle = marker.color + 'ba'
+        c.lineWidth = gap * 0.6
+        c.stroke()
+      }
       const bar = marker.w - 3
       box(c, x, y, marker.w, marker.h, '#0a100f')
       box(c, x - ((1 - marker.health) * bar) / 2, y, bar * marker.health, marker.h - 3, marker.color)

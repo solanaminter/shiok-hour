@@ -251,16 +251,19 @@ export function materials(scene, time) {
     true,
   )
   const rock = surface(`
-    vec2 st = vec2(world.x*.29+world.z*.18,world.y*.47+world.z*.09);
-    vec3 seams = texture2D(noiseMap,st*.21).rgb;
-    // Blend perpendicular planes to keep the strata crisp under overhangs.
+    // Project both the lichen and the fine grit onto the exposed faces.
+    // A single projection stretches into streaks on the mossy crowns.
     vec3 weights = n*n;
+    vec3 scale = world*vec3(.17,.21,.17);
+    vec3 seams = texture2D(noiseMap,scale.yz).rgb*weights.x+
+                 texture2D(noiseMap,scale.xz).rgb*weights.y+
+                 texture2D(noiseMap,scale.xy).rgb*weights.z;
     vec3 p = world*.47+seams*.14;
     vec3 grit = texture2D(noiseMap,p.yz).rgb*weights.x+
                 texture2D(noiseMap,p.xz).rgb*weights.y+
                 texture2D(noiseMap,p.xy).rgb*weights.z;
     float fissure = smoothstep(.015,.09,abs(seams.r-.55+.07*grit.b));
-    float moss = smoothstep(.54,.75,seams.g+.22*grit.g+.23*n.y);
+    float moss = smoothstep(.56,.79,seams.g+.28*grit.g+.12*n.y);
     float dry = smoothstep(.12,.42,world.y+.13*grit.r);
     base = mix(base,vec3(.33,.45,.21),moss*dry*mix(.38,1.,smoothstep(1.,3.,world.y)));
     base *= (.39+grit.r*1.25)*(.53+seams.b)*(.68+.32*fissure);

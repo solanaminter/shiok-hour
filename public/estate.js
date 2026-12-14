@@ -100,40 +100,59 @@ function saloon(swapBays) {
     patch(187, 530, 60, 184, 102)
     patch(552, 212, 214, 125, 37)
     patch(511, 546, 215, 144, 28)
+
+    // Open up the bay beside the gangway. Borrow the far-side doors,
+    // grab handles and poles instead of repeating the cab's display.
+    c.save()
+    c.clip(new Path2D('M627 79 Q627 71 633 71 H686 L681 145 Q680 152 674 152 H623 Z'))
+    patch(545, 623, 71, 64, 82)
+    c.restore()
+    // Backlit East West Line diagram in the quieter bay.
+    c.fillStyle = '#132427'
+    c.fillRect(199, 75, 68, 22)
+    c.fillStyle = '#68f4ba'
+    c.fillRect(205, 85, 55, 2)
+    for (let i = 0; i < 5; i++) {
+      oval(c, 206 + i * 13, 86, 2.7, 2.7, '#eaffdb')
+    }
+    bloom(c, 258, 86, 13, 11, '#ffba37ca')
+    oval(c, 258, 86, 4.2, 4.2, '#ffdb76')
   } else {
     patch(288, 600, 215, 94, 28)
     patch(604, 217, 215, 94, 28)
+    destination(c, '#95ffcd')
   }
-  // Alternate an illuminated route diagram and a green station display.
-  const panel = swapBays ? 629 : 286
-  c.fillStyle = '#241f1c'
-  c.fillRect(panel, 76, 61, 19)
-  const led = swapBays ? '#ffd26c' : '#91e4c3'
-  c.shadowColor = led
-  c.shadowBlur = 4
-  c.fillStyle = led
-  if (swapBays) {
-    c.fillRect(panel + 5, 85, 51, 1.5)
-    for (let i = 0; i < 5; i++) oval(c, panel + 7 + 12 * i, 86, 2.6, 2.6, led)
-  } else {
-    c.font = 'bold 10px sans-serif'
-    c.fillText('Pasir Ris', panel + 9, 89)
-  }
-  c.shadowBlur = 0
-  // Leave a different mix of seated riders visible behind each group.
+  // Keep the display clear and break up identical pairs of door lights.
   const passengers = swapBays ?
-    [[214, 99, -3, 'strap'], [340, 109, 5, 'bag'], [569, 98, -2, 'bun'], [607, 112, -6, 'phone']] :
-    [[242, 108, 5, 'bag'], [556, 92, 1, 'strap'], [602, 111, -3, 'bun'], [670, 101, -5, 'bag']]
+    [[247, 118, 4, 'bag'], [328, 103, -6, 'phone'], [583, 119, 4, 'cap'],
+      [641, 99, -3, 'strap'], [856, 105, -4, 'headphones']] :
+    [[242, 108, 5, 'bag'], [411, 101, 2, 'bun'], [556, 96, 1, 'strap'], [670, 110, -5, 'headphones']]
   commuters(c, swapBays, passengers)
   return car
 }
 
+function destination(c, led) {
+  c.save()
+  // Cover both original LED rows, retaining the recessed surround.
+  c.fillStyle = '#161919'
+  c.fillRect(285, 76, 62, 20)
+  c.textAlign = 'center'
+  c.font = 'bold 16px sans-serif'
+  c.fillStyle = c.shadowColor = led
+  c.shadowBlur = 3
+  c.fillText('Pasir Ris', 316, 92, 58)
+  c.restore()
+}
+
 function commuters(c, swapBays, passengers) {
+  const fabric = { phone: '#325358', strap: '#8b412b', cap: '#c38630' }
   c.save()
   c.beginPath()
   const windows = swapBays ? [[194, 77], [281, 82], [553, 62], [623, 65]] :
     [[210, 62], [281, 65], [537, 77], [624, 82]]
   for (const [x, width] of windows) c.roundRect(x, 71, width, 82, 6)
+  c.roundRect(405, 69, 24, 83, 5)
+  c.roundRect(833, 69, 31, 83, 6)
   c.clip()
   c.globalAlpha = 0.89
   for (const [x, y, lean, pose] of passengers) {
@@ -142,11 +161,11 @@ function commuters(c, swapBays, passengers) {
     const build = pose === 'bag' ? 0.85 : pose === 'strap' ? 1.1 : 0.92
     c.scale(build, 1)
     c.translate(-x, -y)
-    const shade = c.createLinearGradient(x - 19, y, x + 18, y)
-    shade.addColorStop(0, '#a56733')
-    shade.addColorStop(0.18, '#503321')
-    shade.addColorStop(1, '#241f24')
-    c.fillStyle = shade
+    const jacket = c.createLinearGradient(x - 19, y, x + 18, y)
+    jacket.addColorStop(0, '#ebaa5d')
+    jacket.addColorStop(0.24, fabric[pose] || '#543526')
+    jacket.addColorStop(1, '#161924')
+    c.fillStyle = jacket
     c.beginPath()
     c.moveTo(x - 17, 152)
     c.quadraticCurveTo(x - 20, y + 17, x - 6, y + 15)
@@ -155,10 +174,24 @@ function commuters(c, swapBays, passengers) {
     c.lineTo(x + 6, y + 14)
     c.quadraticCurveTo(x + 21, y + 16, x + 16, 152)
     c.fill()
-    oval(c, x + lean, y, 10, 13, shade, lean * 0.1)
-    if (pose === 'bun') oval(c, x + 6, y - 10, 6, 6, shade)
+    const shade = '#261d1d'
+    oval(c, x + lean, y, 10, 13, shade, lean * 0.08)
+    oval(c, x + lean * 2, y + 3, 2.8, 2, shade)
+    if (pose === 'bun') oval(c, x + 8, y - 11, 6, 6, shade)
+    if (pose === 'cap') {
+      oval(c, x + 3, y - 9, 11, 7, '#263449')
+      oval(c, x + 15, y - 8, 8, 2, '#263449', -0.18)
+    }
+    if (pose === 'headphones') {
+      c.strokeStyle = '#dfb280'
+      c.lineWidth = 2
+      c.beginPath()
+      c.arc(x + lean, y - 3, 10, Math.PI, tau)
+      c.stroke()
+      oval(c, x + 5, y, 4, 6, '#d29969')
+    }
     if (pose === 'phone') {
-      c.strokeStyle = shade
+      c.strokeStyle = '#2a383d'
       c.lineWidth = 7
       c.lineCap = 'round'
       c.beginPath()
@@ -170,15 +203,14 @@ function commuters(c, swapBays, passengers) {
       c.fillStyle = '#221f25'
       c.fillRect(-2, -13, 5, 14)
       c.fillStyle = '#b5edff'
-      c.fillRect(1, -12, 2, 10)
-      bloom(c, 6, -7, 14, 15, '#95dcff76')
+      c.fillRect(1, -12, 2.5, 10)
+      bloom(c, 11, -10, 21, 19, '#95dcffad')
     }
     if (pose === 'bag') {
       oval(c, x - 16 * Math.sign(lean), y + 31, 9, 16, '#282328', lean * 0.04)
-      oval(c, x + lean * 2, y + 3, 2.8, 2, shade)
     }
     if (pose === 'strap') {
-      c.strokeStyle = shade
+      c.strokeStyle = '#572f27'
       c.lineWidth = 6
       c.lineCap = c.lineJoin = 'round'
       c.beginPath()
@@ -311,7 +343,7 @@ function stopLine({ c, t, w }, rail, car, target, stopped, miss) {
   c.fillRect(x - 0.04 * w - 1, rail - 1, w * 0.08 + 2, size * 0.3 + 2)
   c.fillStyle = color
   c.fillRect(x - 0.04 * w, rail, w * 0.08, size * 0.3)
-  // Point back toward the stop from the side on which the train ended.
+  // Center each result on the guide. Only the approaching cue bobs.
   const pulse = 0.15 * Math.cos(5 * t)
   c.translate(x, top - size * (stopped ? 1 : 0.21 + pulse))
   c.scale(size, size)
@@ -326,12 +358,14 @@ function stopLine({ c, t, w }, rail, car, target, stopped, miss) {
     c.strokeStyle = color
     c.lineWidth = 0.4
     c.stroke()
+  } else if (miss) {
+    c.translate(0, -0.2)
+    c.scale(-Math.sign(miss), 1)
+    const arrow = new Path2D('M-1.15 -.23 H.06 L-.22 -.98 L1.15 0 L-.22 .98 L.06 .23 H-1.15 Z')
+    c.lineWidth = 0.2
+    c.stroke(arrow)
+    c.fill(arrow)
   } else {
-    if (miss) {
-      c.rotate(Math.sign(miss) * Math.PI / 2)
-      c.translate(0, -pulse)
-      c.rect(-0.19, -0.8, 0.38, -1.5)
-    }
     c.moveTo(-1, -1.25)
     c.lineTo(0, 0)
     c.lineTo(1, -1.25)
@@ -352,6 +386,7 @@ function roadCar(x, y, outline, paint) {
   sprite.width = 200
   sprite.height = 84
   const c = sprite.getContext('2d')
+  c.save()
   c.scale(2, 2)
   c.translate(-x, -y)
   c.filter = 'blur(3px)'
@@ -370,7 +405,110 @@ function roadCar(x, y, outline, paint) {
     c.filter = 'blur(4px)'
     c.fillRect(x + 14, y + 16, 70, 15)
   }
+  c.restore()
   return sprite
+}
+
+// Paint at twice plate resolution, then bake a short horizontal exposure
+// into each sprite. All wheels meet the same baseline, 15 below the lamps.
+function roadSprite(draw) {
+  const sprite = document.createElement('canvas')
+  sprite.width = 200
+  sprite.height = 84
+  const c = sprite.getContext('2d')
+  c.translate(100, 42)
+  c.scale(2, 2)
+  draw(c)
+  const blurred = sprite.cloneNode()
+  const exposure = blurred.getContext('2d')
+  exposure.filter = 'blur(0.75px)'
+  exposure.globalCompositeOperation = 'lighter'
+  for (let i = -4; i <= 4; i++) {
+    exposure.globalAlpha = (5 - Math.abs(i)) / 25
+    exposure.drawImage(sprite, i * 1.5 - 1, 0)
+  }
+  return blurred
+}
+
+function deliveryVan(c) {
+  const enamel = c.createLinearGradient(0, -19, 0, 11)
+  enamel.addColorStop(0, '#ffc79f')
+  enamel.addColorStop(0.12, '#938e83')
+  enamel.addColorStop(0.52, '#62666a')
+  enamel.addColorStop(0.61, '#ae8161')
+  enamel.addColorStop(0.67, '#715953')
+  enamel.addColorStop(1, '#282327')
+  c.fillStyle = enamel
+  c.fill(new Path2D('M-36 7 V-14 Q-36 -19 -31 -19 H12 Q18 -19 21 -15 L30 -5 Q39 -4 39 4 V10 H-36 Z'))
+  c.fillStyle = '#101d27'
+  c.fill(new Path2D('M-36 -14 L-26 -17 V8 H-36 Z M9 -16 H16 L25 -5 H9 Z M18 -16 L22 -14 L31 -5 H27 Z'))
+  c.fillStyle = '#09151a'
+  c.fillRect(-36, 7, 75, 4)
+  c.fillRect(6, -4, 5, 1.5)
+  c.fillStyle = '#143c45'
+  c.fill(new Path2D('M-26 -3 Q-10 2 4 -11 Q-3 1 -18 3 H-26 Z'))
+  c.fillStyle = '#36242b80'
+  c.fillRect(4, -16, 1, 23)
+  c.fillRect(-23, -16, 1, 22)
+  c.fillStyle = '#f6bb8f91'
+  c.fillRect(-23, -16, 26, 1)
+  c.fillRect(-34, 4, 5, 2)
+  c.fillRect(10, -15, 7, 1)
+  c.fillStyle = '#43565e'
+  c.fillRect(-35, -14, 7, 8)
+  bloom(c, -19, -18, 17, 3, '#ffcc93e6')
+  bloom(c, 17, -15, 11, 4, '#efbb9078')
+  bloom(c, -6, 5, 29, 6, '#182536b3')
+  for (const x of [-21, 25]) {
+    oval(c, x, 9, 7, 7, '#0a0d13')
+    oval(c, x, 9, 3.7, 3.7, '#383239')
+    oval(c, x, 8, 2.4, 0.8, '#9a8072')
+  }
+  c.fillStyle = '#ff4517'
+  c.fillRect(-36, -4, 4, 8)
+  c.fillStyle = '#ffe09b'
+  c.fillRect(33, -2, 6, 4)
+}
+
+function scooter(c) {
+  for (const x of [-12, 12]) {
+    oval(c, x, 10, 5.7, 5.7, '#0b0f16')
+    oval(c, x, 10, 3, 3, '#574d48')
+  }
+  c.fillStyle = '#171722'
+  c.fill(new Path2D('M-18 -2 H-2 L4 6 L10 -3 H14 L10 10 H-14 Z'))
+  c.fillStyle = '#9f2b18'
+  c.fillRect(-19, -12, 11, 11)
+  c.fillStyle = '#ffc48c'
+  c.fillRect(-19, -12, 11, 1.5)
+  // Rain jacket, helmet visor and a glint on the front fairing.
+  c.fillStyle = '#bc601c'
+  c.fill(new Path2D('M-9 0 Q-9 -13 0 -12 L5 -7 L12 -5 L11 -3 L2 -5 L0 0 Z'))
+  c.fillStyle = '#ffcc50'
+  c.fillRect(-7, -6, 8, 2)
+  c.fillStyle = '#232630'
+  c.fill(new Path2D('M-7 0 Q1 -4 5 0 L4 6 H1 V2 H-6 Z'))
+  oval(c, 1, -14, 4.2, 4.6, '#192638')
+  oval(c, 2, -16, 3.5, 1.4, '#8da8a9')
+  oval(c, 4, -13, 2.5, 2, '#090b13')
+  c.fillStyle = '#f5562f'
+  c.fillRect(-19, -1, 5, 3)
+  c.fillStyle = '#ffebbc'
+  c.fillRect(11, -4, 4, 5)
+}
+
+function blueTaxi(taxi) {
+  const c = taxi.getContext('2d')
+  c.scale(2, 2)
+  c.filter = 'blur(1.6px)'
+  c.fillStyle = '#133644'
+  c.fillRect(35, 4, 15, 5)
+  c.fillStyle = '#8fffd4'
+  c.fillRect(36, 4, 12, 3)
+  bloom(c, 42, 5, 18, 5, '#50ffd39c')
+  c.fillStyle = '#f8ce63bc'
+  c.fillRect(38, 20, 12, 3)
+  return taxi
 }
 
 // Follow the leaf clusters on either side of the piers and the bougainvillea
@@ -416,23 +554,26 @@ function crossTraffic(c, traffic, openings, t) {
     const y = 576 + lane * 15
     for (let i = 0; i < 3; i++) {
       const x = (t * (169 + 42 * lane) + i * 431 + lane * 175 + i * i * 19) % 1320 - 60
-      const [car, length, height] = traffic[lane * 3 + i]
+      const [car, length, height, rear = -33, front = 36] = traffic[lane * 3 + i]
       c.save()
       c.translate(x, y + 15 * (1 - height))
       c.scale(length, height)
-      bloom(c, -3, 14, 55, 8, '#090c19cc')
-      bloom(c, -1, 15, 43, 4, '#080810c2')
+      const span = front - rear
+      bloom(c, -3, 14, span * 0.8, 8, '#090c19cc')
+      bloom(c, -1, 15, span * 0.64, 4, '#080810c2')
       // Broken reflections drag behind the lamps in the rain.
-      for (const [lamp, tint] of [[-33, '#ff420f'], [36, '#ffda88']]) {
-        bloom(c, lamp, 20, 12, 20, tint + '85')
+      for (const [lamp, tint] of [[rear, '#ff420f'], [front, '#ffda88']]) {
+        bloom(c, lamp, 20, 11, 20, tint + '85')
         for (let j = 0; j < 5; j++) {
-          const ripple = Math.sin(x * 0.31 + j * 12 + lamp)
-          bloom(c, lamp - 3 + ripple * 4, 16 + j * 3, 18 - j * 2, 1.4, tint + '97')
+          const ripple = Math.sin(x * 0.16 + j * 4 + lamp)
+          bloom(c, lamp - 3 + ripple * 4, 16 + j * 3, 17 - j + ripple * 4, 1.4, tint + '87')
         }
       }
       c.drawImage(car, -50, -21, 100, 42)
-      bloom(c, -33, 0, 33, 2.2, '#ff340aa8')
-      bloom(c, 37, 1, 23, 2, '#ffdb85aa')
+      bloom(c, rear, 0, 28, 2.2, '#ff340aaa')
+      bloom(c, front, 0, 23, 2, '#ffdb85aa')
+      bloom(c, rear, 0, 8, 2.4, '#ff6324e6')
+      bloom(c, front, 0, 7, 2.2, '#fff2bff5')
       c.restore()
     }
   }
@@ -445,7 +586,8 @@ export function train() {
   const glass = cab.getContext('2d')
   glass.drawImage(art.mrt, 0, 0)
   glass.scale(cab.width / 1200, cab.width / 1200)
-  commuters(glass, false, [[267, 110, -4, 'bag'], [651, 106, 2, 'bun']])
+  destination(glass, '#ffda75')
+  commuters(glass, false, [[253, 105, -4, 'bag'], [583, 115, -6, 'phone'], [657, 102, 2, 'bun']])
   const cars = { cab, saloons: [saloon(false), saloon(true)] }
   const openings = new Path2D(roadOutline)
   const suv = paint => roadCar(983, 554,
@@ -453,8 +595,12 @@ export function train() {
   const sedan = paint => roadCar(1102, 570,
     'M1109 582 L1124 582 Q1144 569 1168 583 L1194 590 L1192 607 L1113 607Z', paint)
   const traffic = [
-    [suv(), 0.96, 0.98], [sedan(), 1, 0.93], [suv('#c6b398'), 0.81, 1.04],
-    [sedan('#237bb5'), 0.9, 1.02], [suv('#9d2423'), 1.12, 1.12], [sedan('#eb982d'), 1.06, 0.98],
+    [suv(), 0.96, 0.98],
+    [roadSprite(deliveryVan), 1.1, 1],
+    [sedan(), 1, 0.88],
+    [roadSprite(scooter), 1, 1, -17, 13],
+    [suv('#b32e23'), 0.85, 1.06],
+    [blueTaxi(sedan('#1376c5')), 1.06, 0.98],
   ]
   let front = -0.09
   let speed = 0.27

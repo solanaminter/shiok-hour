@@ -1099,6 +1099,11 @@ function syrupBand(x) {
   return x < 376 ? 0 : x < 425 ? 1 : x < 451 ? 2 : 3
 }
 
+function waterline(x, hits) {
+  return 507 - 5 * (hits - 3) - ((x - 400) / 45) ** 2
+    + 1.5 * Math.cos(x * 0.2) + Math.sin(x * 0.54)
+}
+
 // Bake only after a hit. Light grazes the far rim and falls away behind
 // the nearer lip, where the untouched syrup and toppings cast a soft shadow.
 function redrawIce(c, shell, core, cells, outline, hits, atlas) {
@@ -1137,7 +1142,7 @@ function redrawIce(c, shell, core, cells, outline, hits, atlas) {
   c.translate(-250, -230)
   for (let i = 4; i < profile.length - 4; i += 3) {
     const { x, wall } = profile[i]
-    if (wall > 461) continue
+    if (wall > 486) continue
     const sprite = syrupBand(x) + 4 * (i % flakeVariants)
     const radius = 4.7 + 2.4 * Math.cos(i * 0.93)
     c.save()
@@ -1155,10 +1160,22 @@ function redrawIce(c, shell, core, cells, outline, hits, atlas) {
   c.save()
   c.scale(3, 3)
   c.translate(-250, -230)
+  c.globalCompositeOperation = 'source-atop'
+  for (let x = 250; x < 560; x++) {
+    const level = waterline(x, hits)
+    // The syrup darkens the bottom crystals, with a broken thread of
+    // reflected light just where the liquid climbs the sides of the ice.
+    const wet = c.createLinearGradient(0, level - 11, 0, level)
+    wet.addColorStop(0, '#80203c00')
+    wet.addColorStop(0.58, '#5a102c90')
+    wet.addColorStop(0.74, Math.sin(x * 0.26) > 0 ? '#fff7dcda' : '#ffc4aa72')
+    wet.addColorStop(1, '#7d0d35b0')
+    c.fillStyle = wet
+    c.fillRect(x, level - 11, 1, 11)
+  }
   c.globalCompositeOperation = 'destination-out'
   for (let x = 250; x < 560; x++) {
-    const level = 508 - 6 * (hits - 3) - ((x - 400) / 45) ** 2
-      + 1.5 * Math.cos(x * 0.2) + Math.sin(x * 0.54)
+    const level = waterline(x, hits)
     const glaze = c.createLinearGradient(0, level - 5, 0, level + 2)
     glaze.addColorStop(0, '#0000')
     glaze.addColorStop(1, '#000')
@@ -1203,76 +1220,6 @@ function fracture(cells, x, y, hit) {
     }
   }
   return broken
-}
-
-// A single last mouthful. Cut across all three syrup bands, keeping
-// the crystalline texture of the original serving right to the last tap.
-const lastScoop = new Path2D(`
-  M-45 -2 L-43 -8 -40 -9 -39 -17 -36 -18 -36 -22 -32 -23
-  Q-30 -31 -25 -28 L-23 -32 -18 -32 -17 -36 -13 -35
-  Q-9 -40 -4 -37 L0 -39 1 -36 7 -36 9 -32 13 -33
-  Q17 -30 22 -30 L26 -27 27 -24 31 -25 33 -18 38 -16
-  Q38 -10 42 -9 L45 -2 42 0 Q4 9 -45 -2 Z
-`)
-
-function crumble(c, cells, elapsed, atlas, food, centre) {
-  const fall = T.MathUtils.smoothstep(elapsed, 0, 0.24)
-  const bounce = Math.sin(fall * Math.PI)
-  if (elapsed < 1.1) ripples(c, centre, elapsed)
-  c.save()
-  c.translate(centre, 493)
-  oval(c, 5, 1, 48, 7, '#44082066')
-  c.scale(0.65 + 0.35 * fall, 0.6 + 0.4 * fall + 0.23 * bounce)
-  c.rotate(-0.09 * bounce)
-  c.save()
-  c.clip(lastScoop)
-  const unit = art.ice.width / 800
-  c.drawImage(art.ice, 327 * unit, 352 * unit, 136 * unit, 94 * unit, -46, -41, 92, 48)
-  const light = c.createLinearGradient(-8, -36, 0, 4)
-  light.addColorStop(0, '#fff5c99e')
-  light.addColorStop(0.27, '#ffffdf00')
-  light.addColorStop(0.7, '#710e2600')
-  light.addColorStop(1, '#530627cc')
-  c.fillStyle = light
-  c.fillRect(-46, -41, 92, 48)
-  c.restore()
-  // Break the cut edge with loose, backlit crystals.
-  for (let i = 0; i < 17; i++) {
-    const x = (i - 8) * 5
-    const y = -37 + 0.017 * x * x
-    const sprite = (i < 6 ? 0 : i < 11 ? 1 : 2) + 4 * (i % flakeVariants)
-    const r = 4 + 2 * Math.cos(i * 4)
-    c.drawImage(atlas, sprite * 96, 0, 96, 96, x - r, y - r, r * 2, r * 2)
-  }
-  c.restore()
-  // Loose pieces tumble onto the flanks. The final hit launches from
-  // their new positions, even if the player taps again mid-fall.
-  for (let i = 0; i < cells.length; i++) {
-    const cell = cells[i]
-    if (cell.gone) continue
-    cell.startX ??= cell.x
-    cell.startY ??= cell.y
-    const roll = clamp(elapsed * 4.5 - 0.24 * (i % 3))
-    const offset = clamp((cell.startX - centre) * 0.67, -55, 55)
-    const rest = 492 + 4 * Math.cos(i * 7.3)
-    cell.x = mix(cell.startX, centre + offset, roll)
-    cell.y = mix(cell.startY - 9, rest, roll * roll)
-    const { x, y } = cell
-    const topping = x < centre ? i % 4 : 6 + i % 3
-    const flavor = x < 376 ? 0 : x < 425 ? 1 : 3
-    c.save()
-    c.translate(x, y)
-    const edge = Math.abs(offset) > 27
-    if (edge) oval(c, 2, 7, 14, 4, '#39091750')
-    c.rotate(0.49 * Math.sin(i * 1.7))
-    if (edge) c.drawImage(food, topping * 112, 0, 112, 112, -15, -15, 30, 30)
-    c.translate(4 * Math.sin(i), -8 - (1 - roll) * 10)
-    c.rotate(i + roll)
-    const sprite = 96 * (flavor + (i % 3) * 4)
-    if (edge) c.drawImage(atlas, sprite, 0, 96, 96, -12, -10, 24, 20)
-    c.drawImage(atlas, sprite, 0, 96, 96, -13, -16, 11, 11)
-    c.restore()
-  }
 }
 
 // Bake defocused rows so a near-lens fragment still costs one sprite.
@@ -1357,23 +1304,24 @@ function flakes() {
 }
 
 // Individual red beans, sweetcorn and attap chee sampled from the bowl.
+const toppingSamples = [
+  [394, 286, 7.4, 12, 0.15],
+  [411, 299, 11, 5.4, 0.23],
+  [374, 469, 9, 5.7, 0.13],
+  [294, 475.5, 9.4, 4.5, -0.25],
+  [393, 309, 7.8, 8.5, 0.43],
+  [417, 285, 7.6, 8.1, 0.24],
+  [425, 482, 13, 10.5, -0.43],
+  [470, 477, 15, 8.4, 0.72],
+  [449, 490, 15, 7.2, -0.26],
+]
+
 function toppings() {
   const atlas = document.createElement('canvas')
-  const samples = [
-    [394, 286, 7.4, 12, 0.15],
-    [411, 299, 11, 5.4, 0.23],
-    [374, 469, 9, 5.7, 0.13],
-    [294, 475.5, 9.4, 4.5, -0.25],
-    [393, 309, 7.8, 8.5, 0.43],
-    [417, 285, 7.6, 8.1, 0.24],
-    [425, 482, 13, 10.5, -0.43],
-    [470, 477, 15, 8.4, 0.72],
-    [449, 490, 15, 7.2, -0.26],
-  ]
-  atlas.width = 112 * samples.length
+  atlas.width = 112 * toppingSamples.length
   atlas.height = 112 * 6
   const c = atlas.getContext('2d')
-  samples.forEach(([x, y, rx, ry, angle], i) => {
+  toppingSamples.forEach(([x, y, rx, ry, angle], i) => {
     c.save()
     c.translate(112 * i + 56, 56)
     c.scale(3, 3)
@@ -1418,8 +1366,17 @@ function toppings() {
       oval(c, 6.4, 5.2, 1.8, 0.55, '#fffee9c4', -0.61)
     } else if (i < 4) {
       c.rotate(angle)
-      oval(c, -rx * 0.4, -ry * 0.54, 1.46, 0.42, '#fff4ded6', -0.31)
-      oval(c, -rx * 0.4 + 1.92, -ry * 0.54 - 0.45, 0.38, 0.3, '#fff9db')
+      c.scale(rx, ry)
+      const skin = c.createRadialGradient(0, 0, 0.2, 0, 0, 1)
+      skin.addColorStop(0, '#76112666')
+      skin.addColorStop(0.76, '#49091885')
+      skin.addColorStop(1, '#d5653955')
+      c.fillStyle = skin
+      c.fillRect(-1, -1, 2, 2)
+      // The pale seam sits just inside one edge of the seed coat.
+      if (rx < ry) c.rotate(Math.PI / 2)
+      oval(c, 0.09, 0.7, 0.42, 0.16, '#30061b88', -0.15)
+      oval(c, 0.03, 0.74, 0.29, 0.07, '#eba167a6', -0.19)
     }
     c.restore()
   })
@@ -1434,12 +1391,13 @@ function chip(cell, x, y, final, small = false) {
     random(18, 410),
   ).multiplyScalar(force)
   let topping = -1
-  if (!small && (cell.y < 300 || cell.y > 460) && Math.random() < 0.48) {
-    if (cell.y > 460 && cell.x > 420) topping = Math.floor(random(6, 9))
-    else if (cell.y < 300 && Math.random() < 0.5) topping = Math.floor(random(4, 6))
-    else topping = Math.floor(random(0, 4))
+  if (!small) {
+    if (cell.y > 460 && cell.x > 420 && Math.random() < 0.23) topping = Math.floor(random(6, 9))
+    if (cell.y < 300 && Math.random() < 0.48) topping = Math.floor(random(0, 6))
+  }
+  if (topping >= 0) {
     // Dense, syrup-coated toppings take less speed from the impact.
-    velocity.multiplyScalar(topping < 4 ? 0.49 : 0.64)
+    velocity.multiplyScalar(topping < 4 ? 0.35 : 0.64)
   }
   return {
     velocity,
@@ -1455,48 +1413,60 @@ function chip(cell, x, y, final, small = false) {
 }
 
 const focalLength = 660
+const gravity = 1170
+const beanGravity = 1560
+const tableY = 572
 
-// Send a few beans on short arcs to the wet table on either side of the
-// foot of the bowl. Keep the impact positions in world space on rotation.
-function spillBean(s, index) {
-  const [x, z, angle] = [
-    [274, 22, 1.27],
-    [532, 38, -0.53],
-    [351, 65, 0.08],
-    [486, 51, 0.59],
-  ][index]
-  const flight = random(0.45, 0.56)
-  const target = 400 + (x - 400 + random(-12, 12)) * (1 - z / focalLength)
+// The last three spoonfuls reach the beans. Group their landings on
+// patches of wet table, in bowl coordinates so they survive rotation.
+// Each entry gives projected x, depth, topping sample and syrup spread.
+const beanLandings = {
+  6: [[277, 22, 0, 1], [494, 42, 2, 0.7]],
+  7: [[296, 36, 3, 0.52], [374, 70, 1, 0.68], [539, 17, 1, 0.43]],
+  8: [[288, 86, 2, 0.54], [439, 93, 0, 0.48], [507, 74, 3, 0.78]],
+}
+
+function spillBean(s, [x, z, topping, pool]) {
+  const flight = random(0.39, 0.5)
+  const target = 400 + (x - 400 + random(-5, 5)) * (1 - z / focalLength)
   s.velocity.set(
     (target - s.position.x) / flight,
-    (572 - s.position.y) / flight - 585 * flight,
+    (tableY - s.position.y) / flight - 0.5 * beanGravity * flight,
     z / flight,
   )
-  s.topping = index
-  s.radius = random(6.7, 8.6)
-  s.restAngle = angle
+  s.topping = topping
+  s.radius = topping === 0 ? random(5.5, 6.9) : random(6.3, 8.5)
+  s.pool = pool
+  s.spin = random(5, 10) * Math.sign(s.velocity.x)
   s.sticky = true
 }
 
 function updatePiece(s, dt) {
   s.age += dt
-  if (s.sticky && s.bounces >= 2) return
+  if (s.impact && s.bounces >= 2) return
   s.angle += dt * s.spin
-  s.velocity.y += 1170 * dt
+  const bean = s.topping >= 0 && s.topping < 4
+  const acceleration = bean ? beanGravity : gravity
   s.position.addScaledVector(s.velocity, dt)
+  s.position.y += 0.5 * acceleration * dt * dt
+  s.velocity.y += acceleration * dt
   // The camera is slightly above the table. Close chips fall past the lens,
   // distant ones skip and skid along the wet laminate.
-  if (s.position.y > 572 && s.velocity.y > 0 && s.position.z < 242) {
-    s.position.y = 572
+  if (s.position.y > tableY && s.velocity.y > 0 && s.position.z < 242) {
+    // Stop the skid at the point of contact even on slower displays.
+    const overshoot = (s.position.y - tableY) / s.velocity.y
+    s.position.addScaledVector(s.velocity, -overshoot)
+    s.position.y = tableY
     s.velocity.y *= s.bounces++ < 2 ? -0.34 : 0
     s.velocity.x *= 0.61
     s.velocity.z *= 0.55
     s.spin *= 0.63
-    if (s.sticky && s.bounces === 1) {
-      const turn = s.angle - s.restAngle
+    if (s.topping >= 0 && s.bounces === 1) {
+      const [, , rx, ry, axis] = toppingSamples[s.topping]
+      const turn = s.angle + axis + (rx < ry ? Math.PI / 2 : 0) + random(-0.33, 0.33)
       const offset = 0.5 * Math.atan2(Math.sin(2 * turn), Math.cos(2 * turn))
-      s.impact = { ...s.position, time: s.age, offset }
-      s.velocity.multiplyScalar(0.27)
+      s.impact = { ...s.position, time: s.age, angle: s.angle, offset }
+      s.velocity.multiplyScalar(0.33)
     }
   }
 }
@@ -1504,9 +1474,9 @@ function updatePiece(s, dt) {
 function syrupStain(c, s) {
   const { x, y, z, time } = s.impact
   const zoom = focalLength / (focalLength - z)
-  const spread = zoom * s.radius * mix(0.45, 1, T.MathUtils.smoothstep(s.age - time, 0, 0.14))
+  const spread = zoom * s.radius * s.pool * mix(0.45, 1, T.MathUtils.smoothstep(s.age - time, 0, 0.14))
   c.save()
-  c.translate(400 + (x - 400) * zoom, 400 + (y + s.radius * 0.76 - 400) * zoom)
+  c.translate(400 + (x - 400) * zoom, 400 + (y + beanFoot(s) - 400) * zoom)
   // A broad rose pool on the lit side, a thin tea-coloured skid, a
   // small wet contact mark and a splash of milk on the shaded side.
   const [width, depth, angle, tint, opacity] = [
@@ -1535,6 +1505,10 @@ function syrupStain(c, s) {
   glaze.addColorStop(1, tint + 'ef')
   c.fillStyle = glaze
   c.fillRect(-3, -2, 6, 4)
+  c.strokeStyle = '#ffe7b5bd'
+  c.lineWidth = 0.15
+  c.setLineDash([0.7, 0.22, 0.14, 3.6])
+  c.stroke()
   c.restore()
   for (let i = 0; i < 7 - s.topping; i++) {
     const a = i * 2.4 + s.topping * 0.87
@@ -1545,6 +1519,36 @@ function syrupStain(c, s) {
     oval(c, dx, dy - 0.09, 0.09, 0.06, '#fff3cfbb')
   }
   c.restore()
+}
+
+function drawTopping(c, s, food, blur, reflection = false) {
+  const r = (s.radius * 56) / 24
+  const settle = s.impact ? T.MathUtils.smoothstep(s.age - s.impact.time, 0, 0.14) : 0
+  const angle = s.impact ? s.impact.angle - s.impact.offset * settle : s.angle
+  c.rotate(angle)
+  c.scale(mix(0.86 + 0.22 * Math.cos(s.angle * 0.83), 1, settle), 0.85)
+  c.drawImage(food, 112 * s.topping, 112 * blur, 112, 112, -r, -r, 2 * r, 2 * r)
+  if (s.topping >= 4 || reflection) return
+
+  // Project the window onto the rotating skin. Its reflection stays on
+  // the sunward side, flashing as the long axis catches the light.
+  const [, , rx, ry, axis] = toppingSamples[s.topping]
+  const tilt = angle + axis
+  c.rotate(axis)
+  c.scale(rx * s.radius / 8, ry * s.radius / 8)
+  c.rotate(-tilt - 0.48)
+  const shine = 0.5 + 0.5 * Math.cos(2 * tilt + s.radius)
+  const sunlight = clamp((390 - s.position.x) / 106)
+  const glaze = c.createLinearGradient(0, -1, 0, 1)
+  glaze.addColorStop(0, `rgb(${mix(174, 255, sunlight)}, 231, ${mix(234, 188, sunlight)}, 0.81)`)
+  glaze.addColorStop(0.27, '#ffc08f24')
+  glaze.addColorStop(0.52, '#590e1b00')
+  glaze.addColorStop(0.89, '#190615d4')
+  glaze.addColorStop(1, '#4f1925bc')
+  oval(c, 0, 0, 1, 1, glaze)
+  c.globalAlpha *= (0.18 + 0.57 * shine + 0.25 * sunlight) / (1 + blur)
+  oval(c, -0.12, -0.65, 0.12 + 0.16 * shine, 0.104, '#fff9e7', -0.19)
+  oval(c, 0.26, -0.63, 0.08, 0.068, '#fff5de', 0.3)
 }
 
 function drawChip(c, s, atlas, food) {
@@ -1561,11 +1565,7 @@ function drawChip(c, s, atlas, food) {
   const defocus = T.MathUtils.smoothstep(z, 36, 365)
   if (s.topping >= 0) {
     const blur = Math.max(s.topping >= 6 ? 1 : 0, Math.round(5 * defocus))
-    const r = (s.radius * 56) / 24
-    const settle = s.impact ? T.MathUtils.smoothstep(s.age - s.impact.time, 0, 0.14) : 0
-    c.rotate(s.impact ? s.restAngle + s.impact.offset * (1 - settle) : s.angle)
-    c.scale(mix(0.86 + 0.22 * Math.cos(s.angle * 0.83), 1, settle), 0.85)
-    c.drawImage(food, 112 * s.topping, 112 * blur, 112, 112, -r, -r, 2 * r, 2 * r)
+    drawTopping(c, s, food, blur)
   } else {
     const r = s.radius * 1.08
     const blur = Math.round(1 + 4 * Math.max(defocus, scatter * 0.82))
@@ -1581,17 +1581,37 @@ function drawChip(c, s, atlas, food) {
   c.restore()
 }
 
-function contactShadow(c, piece) {
+// Distance to the laminate when the long side of the bean lies flat.
+function beanFoot(piece) {
+  const [, , rx, ry] = toppingSamples[piece.topping]
+  return piece.radius * Math.min(rx, 0.85 * ry) / 8
+}
+
+function contactShadow(c, piece, food) {
   const { x, y, z } = piece.position
-  const height = Math.max(0, 572 - y)
+  const height = Math.max(0, tableY - y)
   if (z >= 242 || height > 90) return
   const zoom = focalLength / (focalLength - z)
-  const radius = piece.radius * (1.3 + height * 0.018)
+  const bean = piece.topping >= 0 && piece.topping < 4
+  const foot = bean ? beanFoot(piece) : piece.radius * 0.49
+  const radius = piece.radius * (bean ? 2.1 + height * 0.024 : 1.3 + height * 0.018)
   c.save()
-  c.translate(400 + (x - 400 + height * 0.18) * zoom, 400 + (172 + piece.radius * 0.49) * zoom)
-  c.scale(zoom, zoom * (0.36 + 0.002 * height))
+  c.translate(400 + (x - 400) * zoom, 400 + (tableY - 400 + foot) * zoom)
+  c.scale(zoom, zoom)
   const opacity = piece.sticky ? 1 : clamp((1.95 - piece.age) * 2)
   c.globalAlpha = opacity * (1 - height / 90) ** 2
+  if (bean && height < 24) {
+    c.save()
+    c.globalAlpha *= 1 - height / 24
+    oval(c, 0, 0, piece.radius, piece.radius * 0.21, '#1a080add')
+    c.globalAlpha *= 0.36
+    c.scale(1, -0.62)
+    c.translate(0, -foot - height)
+    drawTopping(c, piece, food, 3, true)
+    c.restore()
+  }
+  c.translate(height * 0.23 + (bean ? 4 : 0), 0)
+  c.scale(1, (bean ? 0.25 : 0.36) + 0.003 * height)
   const shade = c.createRadialGradient(0, 0, 0, 0, 0, radius)
   shade.addColorStop(0, '#130806eb')
   shade.addColorStop(0.45, '#140c0a99')
@@ -1858,7 +1878,6 @@ export function ice() {
   let hits = 0
   let melt = 0
   let splashX
-  let spilled = 0
   let last
   let elapsed = 8
   let reset = 1
@@ -1883,7 +1902,6 @@ export function ice() {
     if (finished && pressed) {
       hits = 0
       melt = 0
-      spilled = 0
       last = { x: px, y: py }
       reset = 0
       elapsed = 8
@@ -1900,21 +1918,23 @@ export function ice() {
         490 + (py - 490 - shape.sink) / shape.height,
         hits,
       )
-      for (const cell of broken) {
+      for (const [index, cell] of broken.entries()) {
         settleCell(cell, shape)
         const piece = chip(cell, px, py, hits === 8)
-        if (spilled < (hits === 8 ? 4 : hits - 5)) spillBean(piece, spilled++)
+        const landing = beanLandings[hits]?.[index]
+        if (landing) spillBean(piece, landing)
         pieces.push(piece, chip(cell, px, py, hits === 8, true))
       }
-      if (hits < 7) {
+      // Carve the same surface through the last mouthful. Keep surviving
+      // cells in the original image space until the tap that releases them.
+      if (hits < 8) {
         redrawIce(layer, shell, core, cells, outline, hits, atlas)
         splashX = clamp(px, 338, 462)
       }
       if (hits === 7) {
         const live = cells.filter((cell) => !cell.gone)
-        for (const cell of live) settleCell(cell, shape)
-        splashX = clamp(live.reduce((sum, cell) => sum + cell.x, 0) / live.length, 361, 439)
-        melt = 0
+        const centre = live.reduce((sum, cell) => sum + cell.x, 0) / live.length
+        splashX = clamp(400 + (centre - 400) * shape.width, 338, 462)
       }
       const epicentre = broken[Math.floor(broken.length / 2)]
       if (hits === 8) {
@@ -1933,7 +1953,7 @@ export function ice() {
     c.translate(pan - 400, lift - 400)
     backdrop(c, w / size + 28, drift * 3, hits ? art.empty : art.ice)
     c.save()
-    if (hits && hits < 7) {
+    if (hits && hits < 8) {
       melt = mix(melt, clamp((hits - 3) / 3), 1 - Math.exp(-9 * dt))
       const { width, height, sink } = slump(melt)
       if (hits >= 4 && elapsed < 1.1) ripples(c, splashX, elapsed)
@@ -1942,12 +1962,11 @@ export function ice() {
       c.translate(-400, -490)
       c.drawImage(tile, 250, 230, 310, 286)
     }
-    if (hits === 7) crumble(c, cells, elapsed, atlas, food, splashX)
     if (hits === 8) syrupSplash(c, splashX, elapsed, waves)
     c.globalCompositeOperation = 'lighter'
     for (let i = 0; i < cells.length; i += 3) {
       const cell = cells[i]
-      if (cell.gone) continue
+      if (cell.gone || (hits >= 4 && cell.y >= waterline(cell.x, hits))) continue
       const sparkle = Math.sin(t * 3.5 + i * 37.1)
       if (sparkle > 0.984) glint(c, cell.x, cell.y, (10 * (sparkle - 0.984)) / 0.016)
     }
@@ -1965,8 +1984,8 @@ export function ice() {
       updatePiece(s, step)
       if (!s.sticky && (s.position.z >= 540 || s.age >= 1.95 || s.position.y > 846)) pieces.splice(i, 1)
     }
-    for (const s of pieces) if (s.impact) syrupStain(c, s)
-    for (const s of pieces) contactShadow(c, s)
+    for (const s of pieces) if (s.sticky && s.impact) syrupStain(c, s)
+    for (const s of pieces) contactShadow(c, s, food)
     pieces.sort((a, b) => a.position.z - b.position.z)
     for (const s of pieces) drawChip(c, s, atlas, food)
     drawSpray(c, drops, step, syrup)

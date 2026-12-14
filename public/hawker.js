@@ -127,51 +127,8 @@ function portraitSurround() {
   const c = document.createElement('canvas').getContext('2d')
   c.canvas.width = 1152
   c.canvas.height = 8 * 448
-  const strips = [
-    [art.kopi, 1770, 559, 534, 718, '#163429'],
-    [art.kopi, 0, 683, 677, 603, '#051d1b'],
-    [art.city, 0, 0, 1890, 291, '#332442'],
-    [art.city, 140, 1164, 2040, 122, '#071c26'],
-  ]
-  strips.forEach(([photo, x, y, w, h, tint], i) => {
-    c.save()
-    c.translate(0, i * 448)
-    c.beginPath()
-    c.rect(0, 0, 1152, 448)
-    c.clip()
-    if (i % 2 === 0) {
-      c.translate(0, 448)
-      c.scale(1, -1)
-    }
-    c.drawImage(photo, x, y, w, h, 0, 0, 1152, 448)
-    if (photo === art.kopi) {
-      // Continue the diagonal window light and the saucer's shadow into
-      // the fern tips. Let the laminate fade in over different distances.
-      c.save()
-      const blend = c.createLinearGradient(520, 26, 596, 208)
-      blend.addColorStop(0, '#0000')
-      blend.addColorStop(1, '#000')
-      c.globalCompositeOperation = 'destination-in'
-      c.fillStyle = blend
-      c.fillRect(0, 0, 1152, 448)
-      c.globalCompositeOperation = 'destination-over'
-      c.transform(1, 0, i === 0 ? -0.52 : 0.39, 1, 0, 0)
-      c.drawImage(photo, 0, i === 0 ? 0 : 1176, 2304, 110, 0, -120, 1152, 568)
-      c.restore()
-    }
-    const shade = c.createLinearGradient(0, 0, 0, 448)
-    shade.addColorStop(0, tint + '18')
-    shade.addColorStop(1, tint + 'ee')
-    c.fillStyle = shade
-    c.fillRect(0, 0, 1152, 448)
-    const fade = c.createLinearGradient(0, 0, 0, 49)
-    fade.addColorStop(0, '#0000')
-    fade.addColorStop(1, '#000')
-    c.globalCompositeOperation = 'destination-in'
-    c.fillStyle = fade
-    c.fillRect(0, 0, 1152, 448)
-    c.restore()
-  })
+  // Four registered panels extend the table and bay above and below the frame.
+  c.drawImage(art.kopiPortrait, 0, 0)
   // Carry the star field into the upper sky and bank into moonlit cloud
   // below Batam. Feather the coast away before the edge of the negative.
   c.translate(0, 4 * 448)
@@ -265,6 +222,27 @@ function hawkerPlate() {
   c.fillStyle = shade
   c.fillRect(0, -padding, plate.width, padding)
   c.drawImage(stalls, 0, 0)
+  // Weathered enamel address plate hung from the lintel.
+  c.save()
+  c.translate(1152, 401)
+  c.shadowColor = '#1c0909b8'
+  c.shadowBlur = 11
+  c.shadowOffsetY = 6
+  c.fillStyle = '#213f34'
+  c.beginPath()
+  c.roundRect(-195, -32, 390, 64, 7)
+  c.fill()
+  c.shadowColor = 'transparent'
+  c.strokeStyle = c.fillStyle = '#ffebbc'
+  c.lineWidth = 2
+  c.strokeRect(-188, -26, 376, 52)
+  c.fillRect(-112, -26, 2, 52)
+  c.textAlign = 'center'
+  c.font = 'bold 44px Sans, sans-serif'
+  c.fillText('51', -150, 15)
+  c.font = 'bold 30px Sans, sans-serif'
+  c.fillText('Old Airport Road', 37, 11, 271)
+  c.restore()
   const sun = c.createRadialGradient(1152, 542, 58, 1152, 542, 347)
   sun.addColorStop(0, '#bc62274d')
   sun.addColorStop(1, '#b95e2000')
@@ -1130,8 +1108,8 @@ function flakes() {
     const flake = new Path2D()
     const shape = Math.floor(i / 4) % 3
     const [ratio, facets, radius, grains] = [
-      [0.42, 10, 33, 5],
-      [0.89, 34, 29, 16],
+      [0.66, 20, 27, 22],
+      [0.85, 31, 24, 25],
       [0.65, 22, 19, 35],
     ][shape]
     const aspect = ratio * random(0.75, 1.1)
@@ -1149,6 +1127,17 @@ function flakes() {
       flake.moveTo(x + r, y)
       flake.arc(x, y, r, 0, tau)
     }
+    // A darker underside shows between the crystals as a clump turns.
+    c.save()
+    c.translate(2, 4)
+    c.fillStyle = '#764b608c'
+    c.fill(flake)
+    c.restore()
+    c.shadowColor = '#e3fcffe0'
+    c.shadowBlur = 3
+    c.fillStyle = '#effffd80'
+    c.fill(flake)
+    c.shadowBlur = 0
     c.clip(flake)
     const crop = random(82, 240)
     c.drawImage(art.granita, random(0, 1040), random(0, 1040), crop, crop, -48, -48, 96, 96)
@@ -1375,7 +1364,7 @@ function drawChip(c, s, atlas, food) {
     c.scale(mix(0.86 + 0.22 * Math.cos(s.angle * 0.83), 1, settle), 0.85)
     c.drawImage(food, 112 * s.topping, 112 * blur, 112, 112, -r, -r, 2 * r, 2 * r)
   } else {
-    const r = s.radius * 1.16
+    const r = s.radius * 1.08
     c.rotate(s.angle)
     c.scale(1, 0.8 + 0.2 * Math.sin(s.angle * 1.7))
     c.drawImage(atlas, 96 * s.sprite, 96 * blur, 96, 96, -r, -r, 2 * r, 2 * r)
@@ -1390,13 +1379,13 @@ function contactShadow(c, piece) {
   const zoom = focalLength / (focalLength - z)
   const radius = piece.radius * (1.3 + height * 0.018)
   c.save()
-  c.translate(400 + (x - 400 + height * 0.18) * zoom, 400 + (172 + piece.radius * 0.65) * zoom)
+  c.translate(400 + (x - 400 + height * 0.18) * zoom, 400 + (172 + piece.radius * 0.49) * zoom)
   c.scale(zoom, zoom * (0.36 + 0.002 * height))
   const opacity = piece.sticky ? 1 : clamp((1.95 - piece.age) * 2)
   c.globalAlpha = opacity * (1 - height / 90) ** 2
   const shade = c.createRadialGradient(0, 0, 0, 0, 0, radius)
-  shade.addColorStop(0, '#180e0ab0')
-  shade.addColorStop(0.45, '#140c0a63')
+  shade.addColorStop(0, '#130806eb')
+  shade.addColorStop(0.45, '#140c0a99')
   shade.addColorStop(1, '#120a0800')
   c.fillStyle = shade
   c.fillRect(-radius, -radius, 2 * radius, 2 * radius)
@@ -1592,81 +1581,7 @@ function drawSpray(c, drops, dt, atlas) {
   }
 }
 
-// The square plates share a pair of defocused extensions. Feather the
-// transition into the rafters and carry the wet table past the bowl, using
-// the clear patches of scratched laminate either side of the serving.
-function portraitEdges() {
-  const edge = document.createElement('canvas')
-  edge.width = 1600
-  edge.height = 1600
-  const c = edge.getContext('2d')
-  const unit = art.empty.width / 800
-  c.scale(2, 2)
-  c.save()
-  // Take the eaves from below the baked-in blur boundary. Carry the
-  // receding row of lamps upwards into a softer, warmer canopy.
-  c.filter = 'blur(21px)'
-  c.transform(1, 0, -0.11, 1, 23, 0)
-  c.drawImage(art.empty, 0, 202 * unit, art.empty.width, 35 * unit, 0, -55, 800, 303)
-  c.globalAlpha = 0.82
-  c.drawImage(art.empty, 260 * unit, 206 * unit, 133 * unit, 103 * unit, 182, -42, 201, 286)
-  c.restore()
-  c.globalCompositeOperation = 'screen'
-  const glare = c.createRadialGradient(283, 168, 4, 283, 168, 128)
-  glare.addColorStop(0, '#fff3d4')
-  glare.addColorStop(0.37, '#ffca7f85')
-  glare.addColorStop(1, '#ffb87c00')
-  oval(c, 283, 168, 128, 128, glare)
-  for (const [x, y, r] of [[524, 195, 19], [564, 124, 26], [619, 30, 32]]) {
-    const bulb = c.createRadialGradient(x, y, 0, x, y, r)
-    bulb.addColorStop(0, '#fff9dc')
-    bulb.addColorStop(0.32, '#ffe2abe3')
-    bulb.addColorStop(0.58, '#ffac592b')
-    bulb.addColorStop(1, '#ff983600')
-    oval(c, x, y, r, r, bulb)
-  }
-  const fade = c.createLinearGradient(0, 0, 0, 236)
-  fade.addColorStop(0, '#0005')
-  fade.addColorStop(0.56, '#000')
-  fade.addColorStop(0.82, '#000')
-  fade.addColorStop(1, '#0000')
-  c.globalCompositeOperation = 'destination-in'
-  c.fillStyle = fade
-  c.fillRect(0, 0, 800, 800)
-
-  for (const right of [false, true]) {
-    const texture = document.createElement('canvas')
-    texture.width = 1000
-    texture.height = 460
-    const table = texture.getContext('2d')
-    const left = right ? 565 * unit : 0
-    table.drawImage(art.empty, left, 526 * unit, 235 * unit, 74 * unit, 0, 0, 1000, 460)
-    const side = table.createLinearGradient(right ? 0 : 1000, 0, right ? 330 : 670, 0)
-    side.addColorStop(0, '#0000')
-    side.addColorStop(1, '#000')
-    table.globalCompositeOperation = 'destination-in'
-    table.fillStyle = side
-    table.fillRect(0, 0, 1000, 460)
-    c.globalCompositeOperation = 'source-over'
-    c.drawImage(texture, right ? 300 : 0, 572, 500, 230)
-  }
-  const depth = c.createLinearGradient(0, 572, 0, 800)
-  depth.addColorStop(0, '#0000')
-  depth.addColorStop(0.08, '#0000')
-  depth.addColorStop(0.19, '#0006')
-  depth.addColorStop(0.5, '#0005')
-  depth.addColorStop(1, '#0002')
-  // Restrict destination-in to the laminate so it keeps the rafter blend.
-  c.beginPath()
-  c.rect(0, 572, 800, 228)
-  c.clip()
-  c.globalCompositeOperation = 'destination-in'
-  c.fillStyle = depth
-  c.fillRect(0, 572, 800, 228)
-  return edge
-}
-
-function backdrop(c, span, drift, plate, edges) {
+function backdrop(c, span, drift, plate) {
   // Extend the out-of-focus sides on ultrawide screens without stretching
   // the dessert or changing its hit target.
   if (span > 800) {
@@ -1677,7 +1592,6 @@ function backdrop(c, span, drift, plate, edges) {
     c.drawImage(plate, px, 0, plate.width - 2 * px, plate.height, 112, 0, 576, 800)
   } else {
     c.drawImage(plate, 0, 0, 800, 800)
-    if (edges) c.drawImage(edges, 0, 0, 800, 800)
   }
   c.save()
   c.globalCompositeOperation = 'screen'
@@ -1712,7 +1626,6 @@ export function ice() {
   const food = toppings()
   const core = crushedIce(tile)
   const outline = silhouette()
-  let edges
   let cells = fractureMap(layer)
   let hits = 0
   let melt = 0
@@ -1790,8 +1703,7 @@ export function ice() {
     c.scale(zoom, zoom)
     c.rotate(0.006 * Math.sin(t * 0.7) + 0.009 * kick * Math.sin(elapsed * 40))
     c.translate(pan - 400, lift - 400)
-    if (w < h) edges ??= portraitEdges()
-    backdrop(c, w / zoom + 38, drift * 3, hits ? art.empty : art.ice, w < h && edges)
+    backdrop(c, w / zoom + 38, drift * 3, hits ? art.empty : art.ice)
     c.save()
     if (hits && hits < 7) {
       melt = mix(melt, clamp((hits - 3) / 3), 1 - Math.exp(-9 * dt))
@@ -1843,6 +1755,20 @@ export function ice() {
     }
     drawSpray(c, drops, step, syrup)
     c.restore()
+    if (hits === 8 && elapsed < 1.4) {
+      // A pulse of frost on the lens when the last spoonful lands.
+      c.save()
+      c.translate(w / 2, h / 2)
+      c.scale(w, h)
+      const frost = c.createRadialGradient(0, 0, 0.28, 0, 0, 0.65)
+      frost.addColorStop(0, '#7fdfff00')
+      frost.addColorStop(0.61, '#a7efff6b')
+      frost.addColorStop(1, '#efffffec')
+      c.globalAlpha = Math.sin(Math.PI * Math.sqrt(elapsed / 1.4))
+      c.fillStyle = frost
+      c.fillRect(-0.5, -0.5, 1, 1)
+      c.restore()
+    }
     hint(
       hits === 8
         ? 'Brain freeze! Tap for another bowl.'
